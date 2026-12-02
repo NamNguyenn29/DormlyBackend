@@ -17,7 +17,7 @@
 | **Incident** (sự cố) | Một sự cố điện, nước hoặc Wi-Fi ảnh hưởng nhiều phòng, được ban quản lý theo dõi bằng một đầu mối và một dòng cập nhật |
 | **Ticket** | Phiếu báo hỏng do một sinh viên gửi; module đã có trong hệ thống |
 | **BQL** | Ban quản lý ký túc xá, gồm hai vai trò Admin và Staff |
-| **Admin / Staff / Manager / User** | Vai trò tài khoản: quản trị / nhân viên vận hành / người xem báo cáo / sinh viên (`User`, hoặc `Student` nếu hệ thống dùng tên này) |
+| **Admin / Staff / Manager / User** | Vai trò tài khoản: quản trị / nhân viên vận hành / người xem báo cáo / sinh viên (`User`) |
 | **Nút** (building node) | Một phần tử trong cây tòa nhà hiện có: tòa, tầng, phòng hoặc cấp khác |
 | **Phân phòng** (room assignment) | Bản ghi cho biết ai ở phòng nào, từ lúc nào đến lúc nào |
 | **Bản cập nhật** | Một mục trong dòng thời gian của sự cố |
