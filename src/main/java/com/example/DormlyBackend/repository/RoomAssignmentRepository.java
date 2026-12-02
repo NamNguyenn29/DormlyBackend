@@ -1,5 +1,6 @@
 package com.example.DormlyBackend.repository;
 
+import com.example.DormlyBackend.dto.response.RoommateResponseDto;
 import com.example.DormlyBackend.entity.building.RoomAssignment;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -94,4 +95,21 @@ public interface RoomAssignmentRepository extends JpaRepository<RoomAssignment, 
             @Param("roomIds") List<UUID> roomIds,
             @Param("startDate") LocalDateTime startDate,
             @Param("endDate") LocalDateTime endDate);
+
+    @Query("""
+            SELECT new com.example.DormlyBackend.dto.response.RoommateResponseDto(
+                occupant.user.fullName, occupant.user.avatar)
+            FROM RoomAssignment occupant, RoomAssignment own
+            WHERE own.id = :ownAssignmentId
+              AND own.startDate <= :at
+              AND (own.endDate IS NULL OR own.endDate > :at)
+              AND occupant.roomNode.id = own.roomNode.id
+              AND occupant.user.id <> own.user.id
+              AND occupant.startDate <= :at
+              AND (occupant.endDate IS NULL OR occupant.endDate > :at)
+            GROUP BY occupant.user.id, occupant.user.fullName, occupant.user.avatar
+            ORDER BY occupant.user.fullName, occupant.user.id
+            """)
+    List<RoommateResponseDto> findRoommatesAt(
+            @Param("ownAssignmentId") UUID ownAssignmentId, @Param("at") LocalDateTime at);
 }

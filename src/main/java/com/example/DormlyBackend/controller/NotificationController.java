@@ -54,7 +54,7 @@ public class NotificationController {
 
             ChannelType channel = parseChannel(singleReq.getChannel());
             var event = buildEvent(singleReq, channel);
-            logService.saveQueued(event);
+            logService.saveQueued(event, null);
 
             try {
                 producer.send(event)
@@ -92,9 +92,10 @@ public class NotificationController {
                     .metadata(req.getMetadata())
                     .build();
 
+            String dispatchId = UUID.randomUUID().toString();
             for (ChannelType ch : channels) {
                 var event = buildEvent(singleReq, ch);
-                logService.saveQueued(event);
+                logService.saveQueued(event, dispatchId);
                 try {
                     producer.send(event).whenComplete((res, ex) -> {
                         if (ex != null) {

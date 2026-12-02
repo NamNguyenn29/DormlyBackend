@@ -2,12 +2,15 @@ package com.example.DormlyBackend.service;
 
 import com.example.DormlyBackend.dto.response.CurrentRoomResponseDto;
 import com.example.DormlyBackend.dto.response.RoomHistoryResponseDto;
+import com.example.DormlyBackend.dto.response.RoommateResponseDto;
 import com.example.DormlyBackend.entity.building.RoomAssignment;
 import com.example.DormlyBackend.exception.code.ErrorCode;
 import com.example.DormlyBackend.exception.factory.ExceptionFactory;
 import com.example.DormlyBackend.repository.RoomAssignmentRepository;
 import com.example.DormlyBackend.repository.UserRepository;
+import java.time.Clock;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -20,6 +23,7 @@ public class RoomAssignmentMeService {
 
     private final RoomAssignmentRepository roomAssignmentRepository;
     private final UserRepository userRepository;
+    private final Clock clock;
 
     @Transactional(readOnly = true)
     public CurrentRoomResponseDto getCurrentRoom(UUID userId, LocalDateTime at) {
@@ -48,6 +52,27 @@ public class RoomAssignmentMeService {
                 .stream()
                 .map(this::toHistoryDto)
                 .toList();
+    }
+
+    /**
+     * Lists the other people living in the caller's room right now, by name and photo only.
+     *
+     * <p>"Right now" applies to both sides: the caller's stay and the other person's stay must have
+     * started and not yet ended. Each person appears once.
+     *
+     * @param userId id of the signed-in student, taken from the session
+     * @return roommates ordered by name; empty when the caller has no current room or lives alone
+     */
+    @Transactional(readOnly = true)
+    public List<RoommateResponseDto> getRoommates(UUID userId) {
+        // Stay dates are stored as server-local date-times.
+        LocalDateTime now = LocalDateTime.ofInstant(clock.instant(), ZoneId.systemDefault());
+
+        return roomAssignmentRepository.findCurrentByUserIdAt(userId, now).stream()
+                .filter(stay -> !stay.getStartDate().isAfter(now))
+                .findFirst()
+                .map(stay -> roomAssignmentRepository.findRoommatesAt(stay.getId(), now))
+                .orElseGet(List::of);
     }
 
     private CurrentRoomResponseDto toCurrentDto(RoomAssignment ra) {
