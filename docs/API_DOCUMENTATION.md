@@ -195,6 +195,8 @@ Quản lý phân phòng cho sinh viên (Admin).
 | `POST`   | `/api/room-assignments/assign-manual` | ✅   | Phân phòng thủ công (với đầy đủ thông tin)                        |
 | `POST`   | `/api/room-assignments/assign-auto`   | ✅   | Phân phòng tự động. Query params: `userId`, `startDate`, `endDate`, `assignedBy`, `contractUrl`, `notes` |
 
+Điều kiện bắt buộc và mã từ chối: [room-assignment-and-transfer.md](api/room-assignment-and-transfer.md).
+
 ---
 
 ## 🛏️ Room Assignment (Me) APIs — `/api/users/me`
@@ -219,6 +221,9 @@ Yêu cầu chuyển phòng (sinh viên gửi, admin xử lý).
 | `GET`     | `/api/transfer-request/{id}`        | ✅   | Lấy chi tiết yêu cầu theo ID                                      |
 | `DELETE`  | `/api/transfer-request/{id}`        | ✅   | Xóa yêu cầu chuyển phòng                                          |
 | `PATCH`   | `/api/transfer-request/{id}/status` | ✅   | Admin duyệt/từ chối yêu cầu                                       |
+| `POST`    | `/api/transfer-request/{id}/execute`| ✅   | Admin/Staff thực hiện hoặc thử lại việc chuyển phòng              |
+
+Trạng thái duyệt và kết quả chuyển phòng được tách riêng (`executionStatus`). Chi tiết: [room-assignment-and-transfer.md](api/room-assignment-and-transfer.md).
 
 ---
 
@@ -372,6 +377,9 @@ Lưu trữ và truy vấn audit log hệ thống.
 
 ### TransferRequestStatus
 `PENDING` | `APPROVED` | `REJECTED`
+
+### TransferExecutionStatus
+`WAITING` | `MOVED` | `FAILED`
 
 ### ChannelType (Notification)
 `EMAIL` | `SMS` | `FCM`
