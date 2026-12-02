@@ -31,6 +31,10 @@
 | **SLA** | Hạn phản hồi đầu tiên và hạn xử lý của ticket |
 | **PR** | Pull request |
 | **UAT** | Người dùng chạy thử theo kịch bản để nghiệm thu |
+| **MVP** | Phiên bản nhỏ nhất đủ dùng được |
+| **KPI** | Chỉ số vận hành |
+| **Cohort** | Nhóm bản ghi được chọn để tính một số đo |
+| **UUID**, **traceId** | Mã định danh duy nhất; mã để dò một request trong log |
 
 ## 1. Mục tiêu và giới hạn
 

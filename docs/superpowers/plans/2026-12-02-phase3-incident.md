@@ -6,6 +6,8 @@
 
 **Trạng thái:** chưa bắt đầu. Đây là kế hoạch ở mức pull request (PR); mỗi PR cần được chẻ nhỏ thành bước test-trước khi bắt tay làm.
 
+**Viết tắt:** BQL là ban quản lý ký túc xá; ticket là phiếu báo hỏng; SLA là hạn phản hồi và hạn xử lý của ticket; UAT là người dùng chạy thử theo kịch bản để nghiệm thu; `FE` là việc phía giao diện; `INC-01`–`INC-08` là tám mục công việc sự cố trong đề xuất (spec mục 2.1).
+
 **Giả định lịch:** khóa tính năng khoảng 20/12/2026, hạn cuối khoảng 27/12/2026, hai người cho phần backend (một người dành chính cho sự cố, người kia sửa các việc nền tảng); màn hình do một lập trình viên khác làm ở repo frontend riêng.
 
 **Đơn vị cỡ:** ngày công của một người, là ước lượng của người soạn, chưa được đội xác nhận.
