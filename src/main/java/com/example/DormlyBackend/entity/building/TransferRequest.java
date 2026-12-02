@@ -2,6 +2,8 @@ package com.example.DormlyBackend.entity.building;
 
 import com.example.DormlyBackend.configuration.AuditMetaData;
 import com.example.DormlyBackend.entity.authentication.User;
+import com.example.DormlyBackend.enums.PlacementFailureCode;
+import com.example.DormlyBackend.enums.TransferExecutionStatus;
 import com.example.DormlyBackend.enums.TransferRequestStatus;
 import jakarta.persistence.*;
 import lombok.*;
@@ -33,9 +35,30 @@ public class TransferRequest {
     @JoinColumn(name = "from_room_node_id", nullable = false)
     BuildingNode fromRoom;
 
-//    @ManyToOne(fetch = FetchType.LAZY)
-//    @JoinColumn(name = "to_room_node_id", nullable = true)
-//    BuildingNode toRoom;
+    /** Room chosen by staff; null until one is chosen. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "to_room_node_id")
+    BuildingNode toRoom;
+
+    /** Null while undecided, when rejected, and for requests approved before execution was tracked. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "execution_status", length = 20)
+    TransferExecutionStatus executionStatus;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "failure_code", length = 50)
+    PlacementFailureCode failureCode;
+
+    @Column(name = "failure_reason", length = 500, columnDefinition = "nvarchar(500)")
+    String failureReason;
+
+    /** Time of the last execution attempt. */
+    @Column(name = "executed_at")
+    LocalDateTime executedAt;
+
+    /** Assignment holding the student after a successful move. Not a foreign key. */
+    @Column(name = "resulting_assignment_id")
+    UUID resultingAssignmentId;
 
     @Lob
     @Column(name = "reason", columnDefinition = "nvarchar(max)")
