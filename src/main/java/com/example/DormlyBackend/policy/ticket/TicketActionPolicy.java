@@ -102,12 +102,7 @@ public class TicketActionPolicy {
             throw ExceptionFactory.unauthorized();
         }
         boolean isReporter = actor.id() != null && ctx != null && actor.id().equals(ctx.reporterId());
-        boolean isBql = actor.admin() || actor.staff();
-
-        if (!isReporter && !isBql) {
-            // Keep reporter 404 behavior for outsiders
-            throw ExceptionFactory.notFound(ErrorCode.TICKET_NOT_FOUND);
-        }
+        requireSubjectAccess(actor, ctx);
 
         Set<TicketAction> allowed = allowedActions(actor, ctx);
         if (!allowed.contains(action)) {
@@ -133,6 +128,14 @@ public class TicketActionPolicy {
                 }
             }
             throw ExceptionFactory.business(ErrorCode.TICKET_ACTION_FORBIDDEN);
+        }
+    }
+
+    /** Requires the ticket reporter or a staff or administrator actor. */
+    public static void requireSubjectAccess(TicketActor actor, TicketAuthorizationContext ctx) {
+        if (actor == null || ctx == null || (!actor.admin() && !actor.staff()
+                && (actor.id() == null || !actor.id().equals(ctx.reporterId())))) {
+            throw ExceptionFactory.business(ErrorCode.TICKET_ACCESS_DENIED);
         }
     }
 

@@ -57,7 +57,7 @@ public class TicketReadService {
         boolean isBql = actor.admin() || actor.staff();
 
         if (!isReporter && !isBql) {
-            throw ExceptionFactory.notFound(ErrorCode.TICKET_NOT_FOUND);
+            throw ExceptionFactory.business(ErrorCode.TICKET_ACCESS_DENIED);
         }
 
         Set<TicketAction> allowedActions = TicketActionPolicy.allowedActions(actor, authCtx);
@@ -202,7 +202,7 @@ public class TicketReadService {
         boolean isBql = actor.admin() || actor.staff();
 
         if (!isReporter && !isBql) {
-            throw ExceptionFactory.notFound(ErrorCode.TICKET_NOT_FOUND);
+            throw ExceptionFactory.business(ErrorCode.TICKET_ACCESS_DENIED);
         }
 
         Page<TicketHistoryEvent> eventsPage;
@@ -244,7 +244,7 @@ public class TicketReadService {
         boolean isBql = actor.admin() || actor.staff();
 
         if (!isReporter && !isBql) {
-            throw ExceptionFactory.notFound(ErrorCode.TICKET_NOT_FOUND);
+            throw ExceptionFactory.business(ErrorCode.TICKET_ACCESS_DENIED);
         }
 
         return reopenRequestRepository.findByTicketIdOrderByRequestedAtDesc(ticketId)

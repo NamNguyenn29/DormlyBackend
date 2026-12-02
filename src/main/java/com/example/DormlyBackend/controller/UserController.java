@@ -22,6 +22,7 @@ public class UserController {
 
     private final UserService userService;
 
+    @PreAuthorize("hasRole('ADMIN')")
     @PostMapping
     public ApiResponse<UserResponseDto> create(@RequestBody @Valid UserRequest request) {
         var result = userService.create(request);
@@ -36,6 +37,7 @@ public class UserController {
     }
 
 
+    @PreAuthorize("hasRole('ADMIN') or #id == authentication.principal.id")
     @PutMapping("/{id}")
     public ApiResponse<UserResponseDto> update(@PathVariable UUID id,
             @RequestBody @Valid UserRequest request) {
@@ -51,18 +53,21 @@ public class UserController {
     }
 
 //    @PreAuthorize("hasRole('AMIN') or hasAuthority('USERMANAGEMENT_READ')")
+    @PreAuthorize("hasRole('ADMIN')")
     @GetMapping
     public ApiResponse<List<UserResponseDto>> list() {
         var result = userService.list();
         return ApiResponse.<List<UserResponseDto>>builder().result(result).message("Get users successfully").build();
     }
 
+    @PreAuthorize("hasRole('ADMIN')")
     @PatchMapping("/toggle/{id}")
     public ApiResponse<UserResponseDto> toggleUserStatus(@PathVariable("id") UUID id) {
         var result = userService.toggleStatus(id);
         return ApiResponse.<UserResponseDto>builder().result(result).message("Toggle user status successfully").build();
     }
 
+    @PreAuthorize("hasRole('ADMIN') or #id == authentication.principal.id")
     @PutMapping("/{id}/update-password")
     public ApiResponse<Void> updatePassword(@PathVariable UUID id, @RequestBody @Valid ChangePasswordRequest request) {
         userService.updatePassword(id,request);

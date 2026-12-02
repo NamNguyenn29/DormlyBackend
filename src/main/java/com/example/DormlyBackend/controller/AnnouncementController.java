@@ -37,7 +37,7 @@ public class AnnouncementController {
                 .build();
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ADMIN','STAFF')")
     @PostMapping
     public ApiResponse<AnnouncementResponseDto> create(@RequestBody @Valid AnnouncementRequestDto request) {
         var result = announcementService.create(request);
@@ -47,7 +47,7 @@ public class AnnouncementController {
                 .build();
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ADMIN','STAFF')")
     @DeleteMapping("/{id}")
     public ApiResponse<Void> delete(@PathVariable UUID id) {
         announcementService.delete(id);

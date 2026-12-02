@@ -51,6 +51,7 @@ public class UserDocumentController {
                 .build();
     }
 
+    @PreAuthorize("hasAnyRole('ADMIN','STAFF')")
     @PatchMapping("/documents/{documentId}/status")
     public ApiResponse<UserDocumentResponseDto> setStatus(
             @PathVariable UUID documentId,
@@ -66,6 +67,7 @@ public class UserDocumentController {
                 .build();
     }
 
+    @PreAuthorize("hasAnyRole('ADMIN','STAFF')")
     @GetMapping("/documents/grouped-by-user-id")
     public ApiResponse<Map<UUID, List<UserDocumentResponseDto>>> listGroupedByUserId() {
         var result = userDocumentService.listAllGroupedByUserId();
@@ -76,6 +78,7 @@ public class UserDocumentController {
                 .build();
     }
 
+    @PreAuthorize("hasAnyRole('ADMIN','STAFF') or #userId == authentication.principal.id")
     @GetMapping("/documents/user/{userId}")
     public ApiResponse<List<UserDocumentResponseDto>> listByUserIdAdmin(@PathVariable UUID userId) {
         List<UserDocumentResponseDto> result = userDocumentService.listByUserId(userId);

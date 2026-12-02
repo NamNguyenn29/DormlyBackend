@@ -17,6 +17,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -31,6 +32,7 @@ public class TransferRequestController {
     private final RoomTransferRequestMeService roomTransferRequestMeService;
     private final TransferRequestAdminService transferRequestAdminService;
     private final UserService userService;
+    private final com.example.DormlyBackend.policy.InvoiceAccessPolicy invoiceAccessPolicy;
 
     /**
      * User submit request.
@@ -51,22 +53,30 @@ public class TransferRequestController {
     /**
      * Admin endpoints
      */
+    @PreAuthorize("hasAnyRole('ADMIN','STAFF','USER')")
     @GetMapping()
     public ApiResponse<List<TransferRequestResponseDto>> listAll() {
         return ApiResponse.<List<TransferRequestResponseDto>>builder()
                 .message("List transfer requests successfully")
-                .result(transferRequestAdminService.listAll())
+                .result(transferRequestAdminService.listAll().stream()
+                        .filter(item -> invoiceAccessPolicy.canViewOwner(item.getUserId(), currentUserId(), isOperator())).toList())
                 .build();
     }
 
+    @PreAuthorize("hasAnyRole('ADMIN','STAFF','USER')")
     @GetMapping("{id}")
     public ApiResponse<TransferRequestResponseDto> getById(@PathVariable UUID id) {
+        TransferRequestResponseDto result = transferRequestAdminService.getById(id);
+        if (!invoiceAccessPolicy.canViewOwner(result.getUserId(), currentUserId(), isOperator())) {
+            throw new AccessDeniedException("Access denied");
+        }
         return ApiResponse.<TransferRequestResponseDto>builder()
                 .message("Get transfer request successfully")
-                .result(transferRequestAdminService.getById(id))
+                .result(result)
                 .build();
     }
 
+    @PreAuthorize("hasAnyRole('ADMIN','STAFF')")
     @DeleteMapping("/{id}")
     public ApiResponse<Void> deleteById(@PathVariable UUID id) {
         transferRequestAdminService.deleteById(id);
@@ -76,6 +86,7 @@ public class TransferRequestController {
                 .build();
     }
 
+    @PreAuthorize("hasAnyRole('ADMIN','STAFF')")
     @PatchMapping("{id}/status")
     public ApiResponse<TransferRequestResponseDto> updateStatus(
             @PathVariable UUID id,
@@ -86,6 +97,10 @@ public class TransferRequestController {
                 .message("Update transfer request status successfully")
                 .result(transferRequestAdminService.updateStatus(id, request, reviewerEmail))
                 .build();
+    }
+
+    private boolean isOperator() {
+        return invoiceAccessPolicy.isOperator(SecurityContextHolder.getContext().getAuthentication());
     }
 
     private UUID currentUserId() {

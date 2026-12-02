@@ -14,6 +14,10 @@ import com.example.DormlyBackend.configuration.aop.Audit;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PostAuthorize;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.access.AccessDeniedException;
+import java.util.Locale;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -57,6 +61,20 @@ public class UserService {
         User user = userRepository.findById(id)
                 .orElseThrow(() -> ExceptionFactory.notFound(ErrorCode.RESOURCE_NOT_FOUND, "User", id));
 
+        boolean admin = SecurityContextHolder.getContext().getAuthentication().getAuthorities().stream()
+                .anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
+        if (!admin && request.getRoles() != null) {
+            if (request.getRoles().stream().anyMatch(java.util.Objects::isNull)) {
+                throw new AccessDeniedException("Role changes require administrator access");
+            }
+            Set<String> current = user.getRoles().stream().map(role -> role.getName().toUpperCase(Locale.ROOT)).collect(Collectors.toSet());
+            Set<String> requested = request.getRoles().stream().map(role -> role.toUpperCase(Locale.ROOT)).collect(Collectors.toSet());
+            if (!current.equals(requested)) throw new AccessDeniedException("Role changes require administrator access");
+            request.setRoles(null);
+        }
+        if (!admin && request.getPassword() != null && !request.getPassword().isBlank()) {
+            throw new AccessDeniedException("Use the password change endpoint");
+        }
         userMapper.updateUser(user, request);
         if (request.getPassword() != null && !request.getPassword().isBlank()) {
             user.setPassword(passwordEncoder.encode(request.getPassword()));
@@ -96,7 +114,15 @@ public class UserService {
             throw ExceptionFactory.business(ErrorCode.PASSWORD_NOT_EQUAL, request.getConfirmPassword());
         }
 
-        if (!passwordEncoder.matches(request.getOldPassword(), user.getPassword())) {
+        var auth = SecurityContextHolder.getContext().getAuthentication();
+        var principal = (com.example.DormlyBackend.configuration.security.UserPrincipal) auth.getPrincipal();
+        boolean resetOther = !userId.equals(principal.getId()) && auth.getAuthorities().stream()
+                .anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
+        if (!userId.equals(principal.getId()) && !resetOther) {
+            throw new AccessDeniedException("Password reset requires administrator access");
+        }
+        if (!resetOther && (request.getOldPassword() == null
+                || !passwordEncoder.matches(request.getOldPassword(), user.getPassword()))) {
             throw ExceptionFactory.business(ErrorCode.WRONG_PASSWORD, request.getConfirmPassword());
         }
         user.setPassword(passwordEncoder.encode(request.getNewPassword()));

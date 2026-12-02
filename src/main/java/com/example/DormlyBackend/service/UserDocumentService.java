@@ -54,10 +54,8 @@ public class UserDocumentService {
         String uploadedUrl = fileStorage.store(file);
         doc.setFileUrl(uploadedUrl);
 
-        if (status != null && !status.isBlank()) {
-            doc.setStatus(DocumentStatus.valueOf(status));
-        }
-        doc.setRejectReason(rejectReason);
+        doc.setStatus(DocumentStatus.PENDING);
+        doc.setRejectReason(null);
 
         doc = userDocumentRepository.save(doc);
 

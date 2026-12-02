@@ -129,6 +129,60 @@ public class TicketWebSocketPrivacyIntegrationTest {
     }
 
     @Test
+    @DisplayName("Broker destinations reject direct client writes and raw queue subscriptions")
+    void brokerDestinationsAreNotClientWritableOrDirectlyReadable() {
+        StompHeaderAccessor send = StompHeaderAccessor.create(StompCommand.SEND);
+        send.setDestination("/topic/notifications");
+        send.setUser(new UsernamePasswordAuthenticationToken(staff.getEmail(), null, List.of()));
+        assertThrows(IllegalArgumentException.class, () -> authInterceptor.preSend(
+                MessageBuilder.createMessage(new byte[0], send.getMessageHeaders()), null));
+        StompHeaderAccessor subscribe = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
+        subscribe.setDestination("/queue/notifications-other");
+        subscribe.setUser(new UsernamePasswordAuthenticationToken(staff.getEmail(), null, List.of()));
+        assertThrows(IllegalArgumentException.class, () -> authInterceptor.preSend(
+                MessageBuilder.createMessage(new byte[0], subscribe.getMessageHeaders()), null));
+    }
+
+    @Test
+    @DisplayName("Authenticated notification broadcasts remain available")
+    void notificationBroadcastSubscriptionRemainsAvailable() {
+        StompHeaderAccessor subscribe = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
+        subscribe.setDestination("/topic/notifications");
+        subscribe.setUser(new UsernamePasswordAuthenticationToken(staff.getEmail(), null, List.of()));
+        assertNotNull(authInterceptor.preSend(MessageBuilder.createMessage(new byte[0], subscribe.getMessageHeaders()), null));
+    }
+
+    @Test
+    @DisplayName("Manager cannot subscribe to notification broadcasts")
+    void managerCannotSubscribeToBroadcasts() {
+        Role role = roleRepository.findByName("MANAGER").orElseGet(() -> { Role r = new Role(); r.setName("MANAGER"); return roleRepository.save(r); });
+        User manager = new User(); manager.setFullName("Example"); manager.setEmail(UUID.randomUUID() + "@example.test");
+        manager.setPassword(UUID.randomUUID().toString()); manager.setActive(true); manager.setRoles(Set.of(role)); userRepository.save(manager);
+        StompHeaderAccessor subscribe = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
+        subscribe.setDestination("/topic/notifications");
+        subscribe.setUser(new UsernamePasswordAuthenticationToken(manager.getEmail(), null, List.of()));
+        assertThrows(IllegalArgumentException.class, () -> authInterceptor.preSend(MessageBuilder.createMessage(new byte[0], subscribe.getMessageHeaders()), null));
+        StompHeaderAccessor privateQueue = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
+        privateQueue.setDestination("/user/queue/notifications");
+        privateQueue.setUser(new UsernamePasswordAuthenticationToken(manager.getEmail(), null, List.of()));
+        assertThrows(IllegalArgumentException.class, () -> authInterceptor.preSend(MessageBuilder.createMessage(new byte[0], privateQueue.getMessageHeaders()), null));
+    }
+
+    @Test
+    @DisplayName("Roles outside the matrix cannot subscribe")
+    void rolesOutsideMatrixCannotSubscribe() {
+        for (String roleName : List.of("STUDENT", "VISITOR")) {
+            Role role = roleRepository.findByName(roleName).orElseGet(() -> { Role r = new Role(); r.setName(roleName); return roleRepository.save(r); });
+            User user = new User(); user.setFullName("Example"); user.setEmail(UUID.randomUUID() + "@example.test");
+            user.setPassword(UUID.randomUUID().toString()); user.setActive(true); user.setRoles(Set.of(role)); userRepository.save(user);
+            StompHeaderAccessor subscribe = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
+            subscribe.setDestination("/topic/notifications");
+            subscribe.setUser(new UsernamePasswordAuthenticationToken(user.getEmail(), null, List.of()));
+            assertThrows(IllegalArgumentException.class, () -> authInterceptor.preSend(MessageBuilder.createMessage(new byte[0], subscribe.getMessageHeaders()), null));
+        }
+    }
+
+    @Test
     @DisplayName("WebSocket delivery sends only invalidation payload to user queue, not private body")
     @SuppressWarnings("unchecked")
     void webSocketDeliverySendsOnlyInvalidationToUserQueue() {

@@ -184,7 +184,7 @@ public class TicketPhase3ContractIntegrationTest {
     @Test
     @DisplayName("Contract 1: Student Ticket Detail Shape, allowedActions, flat result, and UTC deadlines")
     void testStudentDetailContractShape() throws Exception {
-        User reporter = createUser("STUDENT", true);
+        User reporter = createUser("USER", true);
         User staff = createUser("STAFF", true);
         Ticket ticket = createTicket(reporter);
 
@@ -211,7 +211,7 @@ public class TicketPhase3ContractIntegrationTest {
     @Test
     @DisplayName("Contract 2: Student Confirm returns STUDENT_CONFIRMED, no result.ticket, and proper status")
     void testStudentConfirmContract() throws Exception {
-        User reporter = createUser("STUDENT", true);
+        User reporter = createUser("USER", true);
         User staff = createUser("STAFF", true);
         Ticket ticket = createTicket(reporter);
 
@@ -242,7 +242,7 @@ public class TicketPhase3ContractIntegrationTest {
     @Test
     @DisplayName("Contract 3: Auto-close sets AUTO_CLOSED reason distinctly")
     void testAutoCloseContract() {
-        User reporter = createUser("STUDENT", true);
+        User reporter = createUser("USER", true);
         User staff = createUser("STAFF", true);
         Ticket ticket = createTicket(reporter);
 
@@ -266,7 +266,7 @@ public class TicketPhase3ContractIntegrationTest {
     @Test
     @DisplayName("Contract 4: Rework returns IN_PROGRESS; Reopen on CLOSED submits pending request")
     void testReworkAndReopenContract() throws Exception {
-        User reporter = createUser("STUDENT", true);
+        User reporter = createUser("USER", true);
         User staff = createUser("STAFF", true);
         Ticket ticket = createTicket(reporter);
 
@@ -316,7 +316,7 @@ public class TicketPhase3ContractIntegrationTest {
     @Test
     @DisplayName("Contract 5: Idempotent replay returns 200 with replayed=true")
     void testReplayAndIdempotencyContract() throws Exception {
-        User reporter = createUser("STUDENT", true);
+        User reporter = createUser("USER", true);
         User staff = createUser("STAFF", true);
         Ticket ticket = createTicket(reporter);
 
@@ -347,7 +347,7 @@ public class TicketPhase3ContractIntegrationTest {
     @Test
     @DisplayName("Contract 6: Standard Error contracts (400, 403, 404, 409)")
     void testErrorContracts() throws Exception {
-        User reporter = createUser("STUDENT", true);
+        User reporter = createUser("USER", true);
         User staff1 = createUser("STAFF", true);
         User staff2 = createUser("STAFF", true);
         Ticket ticket = createTicket(reporter);
@@ -397,7 +397,7 @@ public class TicketPhase3ContractIntegrationTest {
     @DisplayName("Contract 7: Admin board contains exactly 5 status keys, and student tickets list is an array")
     void testAdminBoardAndStudentListContract() throws Exception {
         User admin = createUser("ADMIN", true);
-        User reporter = createUser("STUDENT", true);
+        User reporter = createUser("USER", true);
         createTicket(reporter);
 
         // Admin board

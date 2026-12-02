@@ -167,7 +167,7 @@ class TicketActionPolicyTest {
     }
 
     @Test
-    @DisplayName("requireAction throws 404 for outsider and 403 for forbidden action")
+    @DisplayName("requireAction rejects outsiders and forbidden actions")
     void requireActionErrorHandling() {
         TicketActor outsider = new TicketActor(outsiderId, false, false, true);
         TicketActor staff = new TicketActor(staffId, false, true, true);
@@ -175,8 +175,8 @@ class TicketActionPolicyTest {
         TicketAuthorizationContext ctxOpen = new TicketAuthorizationContext(
                 TicketStatus.OPEN, reporterId, Set.of(staffId), false, now, null, false, false, false);
 
-        // Outsider -> 404 Not Found
-        assertThrows(ResourceNotFoundException.class, () -> {
+        // Outsider -> 403 Forbidden
+        assertThrows(BusinessException.class, () -> {
             TicketActionPolicy.requireAction(TicketAction.VIEW, outsider, ctxOpen);
         });
 

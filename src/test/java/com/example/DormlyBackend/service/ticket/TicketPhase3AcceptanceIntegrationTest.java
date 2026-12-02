@@ -147,8 +147,8 @@ public class TicketPhase3AcceptanceIntegrationTest {
     @Test
     @DisplayName("Journey: 2 Staff, 1 Admin, 2 Reporters complete e2e lifecycle (TKT-A01 to TKT-A23)")
     void testFullMultiActorAcceptanceJourney() {
-        User reporter1 = createUser("STUDENT", true);
-        User reporter2 = createUser("STUDENT", true);
+        User reporter1 = createUser("USER", true);
+        User reporter2 = createUser("USER", true);
         User staff1 = createUser("STAFF", true);
         User staff2 = createUser("STAFF", true);
         User admin = createUser("ADMIN", true);
@@ -161,7 +161,7 @@ public class TicketPhase3AcceptanceIntegrationTest {
         long v1 = ticket.getVersion();
 
         // 2. Security Check: Reporter 2 cannot view ticket
-        assertThrows(ResourceNotFoundException.class, () -> readService.getTicket(ticketId, reporter2.getId()));
+        assertThrows(BusinessException.class, () -> readService.getTicket(ticketId, reporter2.getId()));
 
         // 3. Security Check: Unassigned Staff 2 cannot start or resolve
         assertThrows(BusinessException.class, () ->
@@ -302,7 +302,7 @@ public class TicketPhase3AcceptanceIntegrationTest {
     @Test
     @DisplayName("TKT-A01: Concurrent claim race with CyclicBarrier ensures single winner")
     void testConcurrentClaimRace() throws Exception {
-        User reporter = createUser("STUDENT", true);
+        User reporter = createUser("USER", true);
         User staff1 = createUser("STAFF", true);
         User staff2 = createUser("STAFF", true);
 
@@ -364,7 +364,7 @@ public class TicketPhase3AcceptanceIntegrationTest {
     @Test
     @DisplayName("TKT-A08: Concurrent Confirm vs Rework vs Auto-close race with CyclicBarrier")
     void testConfirmReworkAutoCloseRace() throws Exception {
-        User reporter = createUser("STUDENT", true);
+        User reporter = createUser("USER", true);
         User staff = createUser("STAFF", true);
 
         Ticket ticket = createTicket(reporter);
@@ -439,7 +439,7 @@ public class TicketPhase3AcceptanceIntegrationTest {
     @Test
     @DisplayName("TKT-A19: Evidence locking blocks deletion of attachments locked in resolution")
     void testEvidenceLocking() {
-        User reporter = createUser("STUDENT", true);
+        User reporter = createUser("USER", true);
         Ticket ticket = createTicket(reporter);
 
         TicketAttachment attachment = new TicketAttachment();

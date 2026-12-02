@@ -61,6 +61,8 @@ public class TicketCommandExecutor {
         Instant now = clock.instant();
         TicketAuthorizationContext authCtx = identityService.authorizationContext(ticket, now);
 
+        TicketActionPolicy.requireSubjectAccess(actor, authCtx);
+
         String actorKey = ctx.actorId() != null ? ctx.actorId().toString() : "ANONYMOUS";
 
         Optional<TicketCommandReceipt> existingReceipt = receiptRepository

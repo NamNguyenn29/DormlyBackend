@@ -175,8 +175,12 @@ public class TicketMeService {
     }
 
     private Ticket requireOwnTicket(UUID reporterId, UUID ticketId) {
-        return ticketRepository.findByIdAndReporter(ticketId, reporterId)
+        Ticket ticket = ticketRepository.findById(ticketId)
                 .orElseThrow(() -> ExceptionFactory.notFound(ErrorCode.TICKET_NOT_FOUND));
+        if (ticket.getReporter() == null || !reporterId.equals(ticket.getReporter().getId())) {
+            throw ExceptionFactory.business(ErrorCode.TICKET_ACCESS_DENIED);
+        }
+        return ticket;
     }
 
     private BuildingNode resolveBuildingNode(UUID reporterId, UUID requestedNodeId) {
