@@ -1,5 +1,7 @@
 package com.example.DormlyBackend.service.ticket;
 
+import com.example.DormlyBackend.service.BuildingNodeService;
+
 import com.example.DormlyBackend.configuration.aop.Audit;
 import com.example.DormlyBackend.dto.request.CreateTicketCommentRequest;
 import com.example.DormlyBackend.dto.request.TicketAssigneesUpdateRequest;
@@ -53,6 +55,7 @@ public class TicketAdminService {
     private final TicketMapper ticketMapper;
     private final TicketAttachmentMapper attachmentMapper;
     private final ApplicationEventPublisher events;
+    private final BuildingNodeService buildingNodeService;
     private final TicketReadService readService;
     private final TicketIdentityService identityService;
     private final Clock clock;
@@ -72,7 +75,7 @@ public class TicketAdminService {
                                                       Instant createdTo,
                                                       Pageable pageable,
                                                       UUID viewerId) {
-        Set<UUID> buildingNodeIds = buildingNodeId != null ? readService.getSubtreeNodeIds(buildingNodeId) : null;
+        Set<UUID> buildingNodeIds = buildingNodeId != null ? buildingNodeService.getSubtreeNodeIds(buildingNodeId) : null;
         Instant now = clock.instant();
         LocalDate today = LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh"));
 

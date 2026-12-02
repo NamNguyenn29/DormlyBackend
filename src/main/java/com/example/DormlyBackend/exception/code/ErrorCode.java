@@ -48,6 +48,15 @@ public enum ErrorCode {
     TICKET_EVIDENCE_LOCKED("TKT-019", HttpStatus.CONFLICT, "Attachment is locked as resolution/rework/reopen evidence"),
     TICKET_AWAITING_CONVERSION("TKT-020", HttpStatus.CONFLICT, "This ticket has not been converted to the current ticket flow yet"),
 
+    // --- Incidents ---
+    INCIDENT_INVALID("ICD-001", HttpStatus.BAD_REQUEST, "{0}"),
+    INCIDENT_FORBIDDEN("ICD-002", HttpStatus.FORBIDDEN, "Access denied"),
+    INCIDENT_NOT_FOUND("ICD-003", HttpStatus.NOT_FOUND, "{0} not found"),
+    INCIDENT_VERSION_CONFLICT("ICD-004", HttpStatus.CONFLICT, "Incident version conflict, please reload"),
+    INCIDENT_STATE_CONFLICT("ICD-005", HttpStatus.CONFLICT, "{0}"),
+    INCIDENT_LINK_CONFLICT("ICD-006", HttpStatus.CONFLICT, "Cannot link ticket {0}"),
+    INCIDENT_IDEMPOTENCY_CONFLICT("ICD-007", HttpStatus.CONFLICT, "Idempotency key reused with different parameters"),
+
     INVOICE_ALREADY_PAID("INV-001", HttpStatus.CONFLICT, "Invoice {0} has already been paid"),
 
     // --- Room assignment and transfer ---

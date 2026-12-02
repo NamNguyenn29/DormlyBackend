@@ -125,6 +125,16 @@ public class BuildingNodeService {
         return roots.stream().map(r -> toTreeRecursive(r, visited)).collect(Collectors.toList());
     }
 
+    @Transactional(readOnly = true)
+    public BuildingTree hierarchy() {
+        return new BuildingTree(buildingNodeRepository.findAll());
+    }
+
+    @Transactional(readOnly = true)
+    public Set<UUID> getSubtreeNodeIds(UUID rootNodeId) {
+        return rootNodeId == null ? Set.of() : hierarchy().subtree(List.of(rootNodeId));
+    }
+
     private BuildingNodeResponseDto toNodeOnlyDto(BuildingNode node) {
         BuildingNodeResponseDto dto = buildingNodeMapper.toDto(node);
         dto.setChildren(null);

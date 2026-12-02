@@ -1,7 +1,6 @@
 package com.example.DormlyBackend.service.ticket;
 
 import com.example.DormlyBackend.dto.response.*;
-import com.example.DormlyBackend.entity.building.BuildingNode;
 import com.example.DormlyBackend.entity.ticket.Ticket;
 import com.example.DormlyBackend.entity.ticket.TicketHistoryEvent;
 import com.example.DormlyBackend.entity.ticket.TicketReopenRequest;
@@ -9,6 +8,7 @@ import com.example.DormlyBackend.enums.*;
 import com.example.DormlyBackend.exception.code.ErrorCode;
 import com.example.DormlyBackend.exception.factory.ExceptionFactory;
 import com.example.DormlyBackend.mapper.TicketAttachmentMapper;
+import com.example.DormlyBackend.incident.IncidentLinks;
 import com.example.DormlyBackend.mapper.TicketMapper;
 import com.example.DormlyBackend.policy.ticket.*;
 import com.example.DormlyBackend.repository.*;
@@ -41,8 +41,8 @@ public class TicketReadService {
     private final TicketAttachmentService attachmentService;
     private final TicketMapper ticketMapper;
     private final TicketAttachmentMapper attachmentMapper;
-    private final BuildingNodeRepository buildingNodeRepository;
     private final Clock clock;
+    private final IncidentLinks incidentLinks;
 
     @Transactional(readOnly = true)
     public TicketDetailResponseDto getTicket(UUID ticketId, UUID viewerId) {
@@ -69,6 +69,7 @@ public class TicketReadService {
 
         TicketDetailResponseDto dto = ticketMapper.toDetail(ticket, attachments, comments);
         enrichDetail(dto, ticket, authCtx, allowedActions);
+        dto.setLinkedIncident(incidentLinks.visibleOnTicket(ticket, viewerId, isBql));
         return dto;
     }
 
@@ -86,6 +87,7 @@ public class TicketReadService {
 
         TicketDetailResponseDto dto = ticketMapper.toDetail(ticket, attachments, comments);
         enrichDetail(dto, ticket, authCtx, allowedActions);
+        dto.setLinkedIncident(incidentLinks.visibleOnTicket(ticket, viewerId, canSeeInternal));
         dto.setReplayed(replayed);
         return dto;
     }
@@ -269,24 +271,5 @@ public class TicketReadService {
                 .reviewedAt(req.getReviewedAt())
                 .decisionReason(req.getDecisionReason())
                 .build();
-    }
-
-    public Set<UUID> getSubtreeNodeIds(UUID rootNodeId) {
-        if (rootNodeId == null) return Set.of();
-        Set<UUID> result = new HashSet<>();
-        result.add(rootNodeId);
-        List<BuildingNode> allNodes = buildingNodeRepository.findAll();
-        boolean added = true;
-        while (added) {
-            added = false;
-            for (BuildingNode n : allNodes) {
-                if (n.getParent() != null && result.contains(n.getParent().getId())) {
-                    if (result.add(n.getId())) {
-                        added = true;
-                    }
-                }
-            }
-        }
-        return result;
     }
 }

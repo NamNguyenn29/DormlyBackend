@@ -1,6 +1,8 @@
 package com.example.DormlyBackend.dto.response;
 
 import com.example.DormlyBackend.enums.*;
+import com.example.DormlyBackend.incident.IncidentLinks;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.example.DormlyBackend.policy.ticket.TicketAction;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -19,6 +21,8 @@ import java.util.UUID;
 @NoArgsConstructor
 @AllArgsConstructor
 public class TicketDetailResponseDto {
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    private IncidentLinks.LinkedIncident linkedIncident;
     private UUID id;
     private String code;
     private String title;
