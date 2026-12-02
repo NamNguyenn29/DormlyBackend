@@ -46,6 +46,7 @@ public enum ErrorCode {
     TICKET_REOPEN_ALREADY_REQUESTED("TKT-017", HttpStatus.CONFLICT, "A reopen request was already submitted for this closure"),
     TICKET_IDEMPOTENCY_CONFLICT("TKT-018", HttpStatus.CONFLICT, "Idempotency key reused with different parameters"),
     TICKET_EVIDENCE_LOCKED("TKT-019", HttpStatus.CONFLICT, "Attachment is locked as resolution/rework/reopen evidence"),
+    TICKET_AWAITING_CONVERSION("TKT-020", HttpStatus.CONFLICT, "This ticket has not been converted to the current ticket flow yet"),
 
     INVOICE_ALREADY_PAID("INV-001", HttpStatus.CONFLICT, "Invoice {0} has already been paid");
 

@@ -189,6 +189,9 @@ Idempotency-Key: <UUID or unique client token>
 
 ### 4.3 Admin Endpoints (`/api/tickets`)
 
+Mọi bản tóm tắt ticket (danh sách của sinh viên, danh sách nhân viên, bảng Kanban) có
+`buildingNodeId` và `buildingNodeName` giống phần chi tiết; cả hai là `null` khi ticket không gắn vị trí.
+
 #### 1. Bảng Kanban (`GET /api/tickets/board`)
 - **Response:** [`admin_board_response.json`](file:///home/cang/orca/DormlyBackend/docs/api/fixtures/admin_board_response.json)
 - Returns an object with exactly 5 keys:
@@ -269,6 +272,12 @@ Idempotency-Key: <UUID or unique client token>
 | `TKT-017` | 409 | A reopen request was already submitted for this closure | "Đã có yêu cầu mở lại đang chờ xử lý cho lần đóng này." |
 | `TKT-018` | 409 | Idempotency key reused with different parameters | "Mã giao dịch bị trùng lặp với thông tin khác nhau." |
 | `TKT-019` | 409 | Attachment is locked as resolution/rework/reopen evidence | "Tệp đính kèm này đã được khóa làm minh chứng xử lý, không thể xóa." |
+| `TKT-020` | 409 | This ticket has not been converted to the current ticket flow yet | "Phiếu cũ chưa được chuyển đổi, vui lòng liên hệ quản trị viên." |
+
+> Ticket tạo trước luồng hiện tại có `phase3EnabledAt = null`. Cho đến khi quản trị viên chạy chuyển đổi
+> (xem `docs/runbooks/ticket-phase3-cutover.md`), các thao tác resolve, confirm, request-rework, rút lại kết quả
+> và admin close trả HTTP `409` kèm thông báo "This ticket has not been converted to the current ticket flow yet".
+> Giao diện có thể dùng `phase3EnabledAt` trên chi tiết phiếu để ẩn các thao tác này trong lúc chờ chuyển đổi.
 
 ---
 

@@ -55,8 +55,9 @@ public class TicketConfirmationScheduler {
                 }
                 // Check 2: Reminder at 48 hours
                 else if (t.getConfirmationDueAt() != null && t.getConfirmationRemindedAt() == null) {
-                    Instant reminderAt = TicketSlaRule.confirmationReminder(t.getLatestResolvedAt());
-                    if (reminderAt != null && !now.isBefore(reminderAt)) {
+                    Instant reminderAt = t.getConfirmationDueAt().minus(
+                            TicketSlaRule.CONFIRMATION_AUTO_CLOSE_DURATION.minus(TicketSlaRule.CONFIRMATION_REMINDER_DURATION));
+                    if (!now.isBefore(reminderAt)) {
                         boolean reminded = lifecycleService.remindConfirmation(t.getId(), t.getCurrentCycleId(), t.getVersion(), now);
                         if (reminded) {
                             processed++;

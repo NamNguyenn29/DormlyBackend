@@ -9,6 +9,7 @@ import com.example.DormlyBackend.entity.ticket.TicketProcessingCycle;
 import com.example.DormlyBackend.enums.*;
 import com.example.DormlyBackend.exception.code.ErrorCode;
 import com.example.DormlyBackend.exception.factory.ExceptionFactory;
+import com.example.DormlyBackend.policy.ticket.TicketSlaRule;
 import com.example.DormlyBackend.repository.*;
 import com.example.DormlyBackend.service.ticket.migration.ActivationVerification;
 import com.example.DormlyBackend.service.ticket.migration.MigrationPreflight;
@@ -18,7 +19,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.*;
@@ -147,14 +147,13 @@ public class TicketPhase3MigrationService {
 
         String checkpoint = activation.getCheckpoint();
 
-        // 3. Find legacy tickets matching checkpoint
+        // 3. Every unconverted ticket is still pending; converted ones drop out of this list
         List<Ticket> legacyTickets = ticketRepository.findAll().stream()
                 .filter(t -> t.getPhase3EnabledAt() == null)
                 .sorted(Comparator.comparing(Ticket::getCode))
                 .toList();
 
         List<Ticket> toProcess = legacyTickets.stream()
-                .filter(t -> checkpoint == null || t.getCode().compareTo(checkpoint) > 0)
                 .limit(batchSize)
                 .toList();
 
@@ -171,15 +170,14 @@ public class TicketPhase3MigrationService {
         }
 
         int totalProcessed = activation.getProcessedCount() + processedInBatch;
-        int remaining = preflight.getTotalLegacyTickets() - totalProcessed;
-        if (remaining < 0) remaining = 0;
+        int remaining = legacyTickets.size() - toProcess.size();
 
         activation.setCheckpoint(lastCode);
         activation.setProcessedCount(totalProcessed);
         activation.setRemainingCount(remaining);
         activation.setUpdatedAt(Instant.now());
 
-        if (remaining == 0 || toProcess.isEmpty()) {
+        if (remaining == 0) {
             activation.setStatus("COMPLETED");
         }
 
@@ -189,7 +187,6 @@ public class TicketPhase3MigrationService {
 
     private void migrateTicket(Ticket t, Instant cutoverAt) {
         t.setPhase3EnabledAt(cutoverAt);
-        t.setDataOrigin(TicketDataOrigin.LIVE);
 
         TicketStatus status = t.getStatus();
 
@@ -201,43 +198,53 @@ public class TicketPhase3MigrationService {
                 t.setResponseStartedAt(cutoverAt);
             }
 
-            // Create open cycle if none exists
-            TicketProcessingCycle cycle = cycleRepository.findByTicketIdAndCycleNo(t.getId(), 1)
-                    .orElseGet(() -> cycleRepository.save(TicketProcessingCycle.builder()
-                            .ticket(t)
-                            .cycleNo(1)
-                            .openedAt(cutoverAt)
-                            .legacyImported(true)
-                            .build()));
-            t.setCurrentCycleId(cycle.getId());
+            // Keep a cycle the ticket already has; otherwise open the first one
+            if (t.getCurrentCycleId() == null) {
+                TicketProcessingCycle cycle = cycleRepository.findByTicketIdAndCycleNo(t.getId(), 1)
+                        .orElseGet(() -> cycleRepository.save(TicketProcessingCycle.builder()
+                                .ticket(t)
+                                .cycleNo(1)
+                                .openedAt(cutoverAt)
+                                .legacyImported(true)
+                                .build()));
+                t.setCurrentCycleId(cycle.getId());
+            }
         } else if (status == TicketStatus.RESOLVED) {
             if (t.getResponseOutcome() == null) {
                 t.setResponseOutcome(TicketResponseOutcome.LEGACY_UNKNOWN);
             }
-            // Confirmation clock: 72 hours from cutover
-            t.setConfirmationDueAt(cutoverAt.plus(Duration.ofHours(72)));
+            t.setConfirmationDueAt(TicketSlaRule.confirmationDeadline(cutoverAt));
 
-            // Create snapshot cycle if none exists
-            Instant resolvedInstant = t.getResolvedAt() != null
-                    ? t.getResolvedAt().toInstant(ZoneOffset.UTC)
-                    : null;
-            TicketProcessingCycle cycle = cycleRepository.findByTicketIdAndCycleNo(t.getId(), 1)
-                    .orElseGet(() -> cycleRepository.save(TicketProcessingCycle.builder()
-                            .ticket(t)
-                            .cycleNo(1)
-                            .legacyImported(true)
-                            .endOutcome(TicketCycleOutcome.LEGACY_RESOLVED)
-                            .openedAt(null)
-                            .resolvedAt(resolvedInstant)
-                            .endedAt(resolvedInstant)
-                            .build()));
-            t.setCurrentCycleId(cycle.getId());
+            if (t.getCurrentCycleId() == null) {
+                Instant resolvedInstant = t.getResolvedAt() != null
+                        ? t.getResolvedAt().toInstant(ZoneOffset.UTC)
+                        : null;
+                // An unknown resolution time stays unknown, but the cycle must still count as ended:
+                // only one live cycle is allowed per ticket, and rework opens the next one.
+                Instant endedInstant = resolvedInstant != null ? resolvedInstant : cutoverAt;
+                TicketProcessingCycle cycle = cycleRepository.findByTicketIdAndCycleNo(t.getId(), 1)
+                        .orElseGet(() -> cycleRepository.save(TicketProcessingCycle.builder()
+                                .ticket(t)
+                                .cycleNo(1)
+                                .legacyImported(true)
+                                .endOutcome(TicketCycleOutcome.LEGACY_RESOLVED)
+                                .openedAt(null)
+                                .resolvedAt(resolvedInstant)
+                                .endedAt(endedInstant)
+                                .build()));
+                t.setCurrentCycleId(cycle.getId());
+            }
         } else if (status == TicketStatus.CLOSED || status == TicketStatus.REJECTED) {
             if (t.getCloseReason() == null) {
                 t.setCloseReason(TicketCloseReason.LEGACY_UNKNOWN);
             }
             if (t.getResponseOutcome() == null) {
                 t.setResponseOutcome(TicketResponseOutcome.LEGACY_UNKNOWN);
+            }
+
+            // A closure recorded by the current flow already has its anchor; keep it
+            if (t.getLastClosureEventId() != null) {
+                return;
             }
 
             // Create LEGACY_CLOSURE_IMPORTED anchor event if none exists
@@ -256,7 +263,7 @@ public class TicketPhase3MigrationService {
 
                 TicketHistoryEvent anchor = historyRepository.save(TicketHistoryEvent.builder()
                         .ticket(t)
-                        .sequence(1)
+                        .sequence(nextHistorySequence(t))
                         .type("LEGACY_CLOSURE_IMPORTED")
                         .occurredAt(cutoverAt)
                         .visibility(TicketEventVisibility.PUBLIC)
@@ -267,6 +274,12 @@ public class TicketPhase3MigrationService {
                 t.setLastClosureEventId(anchor.getId());
             }
         }
+    }
+
+    private long nextHistorySequence(Ticket ticket) {
+        return historyRepository.findTopByTicketIdOrderBySequenceDesc(ticket.getId())
+                .map(TicketHistoryEvent::getSequence)
+                .orElse(0L) + 1;
     }
 
     @Transactional(readOnly = true)

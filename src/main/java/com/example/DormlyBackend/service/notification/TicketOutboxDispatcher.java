@@ -17,6 +17,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
 
@@ -33,13 +34,11 @@ public class TicketOutboxDispatcher {
     private final TicketPhase3Mode phase3Mode;
     private final Clock clock;
 
-    public record TargetAudience(String recipient, String channel, String kind) {}
+    private static final int[] BACKOFF_MINUTES = {1, 5, 15, 60, 240};
 
     @Scheduled(fixedDelayString = "${ticket.outbox.dispatch-interval-ms:5000}")
+    @Transactional
     public void dispatchScheduled() {
-        if (phase3Mode != TicketPhase3Mode.ACTIVE) {
-            return;
-        }
         dispatchBatch(clock.instant(), 50);
     }
 
@@ -70,27 +69,18 @@ public class TicketOutboxDispatcher {
                     continue;
                 }
 
-                boolean allSent = true;
+                List<TicketDelivery> unsent = new ArrayList<>();
                 for (TargetAudience aud : audiences) {
                     TicketDelivery delivery = deliveryRepository
                             .findByOutboxEventIdAndRecipientAndChannelAndKind(outbox.getId(), aud.recipient(), aud.channel(), aud.kind())
-                            .orElseGet(() -> {
-                                TicketDelivery d = TicketDelivery.builder()
-                                        .outboxEvent(outbox)
-                                        .recipient(aud.recipient())
-                                        .channel(aud.channel())
-                                        .kind(aud.kind())
-                                        .status("PENDING")
-                                        .createdAt(now)
-                                        .build();
-                                try {
-                                    return deliveryRepository.saveAndFlush(d);
-                                } catch (Exception e) {
-                                    return deliveryRepository
-                                            .findByOutboxEventIdAndRecipientAndChannelAndKind(outbox.getId(), aud.recipient(), aud.channel(), aud.kind())
-                                            .orElse(d);
-                                }
-                            });
+                            .orElseGet(() -> deliveryRepository.save(TicketDelivery.builder()
+                                    .outboxEvent(outbox)
+                                    .recipient(aud.recipient())
+                                    .channel(aud.channel())
+                                    .kind(aud.kind())
+                                    .status("PENDING")
+                                    .createdAt(now)
+                                    .build()));
 
                     if ("SENT".equalsIgnoreCase(delivery.getStatus()) || "SKIPPED_UNAUTHORIZED".equalsIgnoreCase(delivery.getStatus())) {
                         continue;
@@ -99,21 +89,38 @@ public class TicketOutboxDispatcher {
                     DeliveryResult result = deliveryService.deliver(delivery.getId(), now);
                     dispatchedCount++;
                     if (result != DeliveryResult.SENT && result != DeliveryResult.SKIPPED_UNAUTHORIZED) {
-                        allSent = false;
+                        unsent.add(delivery);
                     }
                 }
 
-                if (allSent) {
-                    outbox.setStatus("SENT");
-                    outbox.setSentAt(now);
-                    outboxRepository.save(outbox);
-                }
+                settle(outbox, unsent, now);
             } catch (Exception e) {
                 log.error("[DISPATCHER] Failed to dispatch outbox event {}", outbox.getId(), e);
             }
         }
 
         return dispatchedCount;
+    }
+
+    /**
+     * Closes the event once every recipient is served; otherwise schedules one more pass over the
+     * unsent ones. Attempts are counted per pass, so the number of recipients does not change how
+     * often each of them is retried. After the last backoff the event and its unsent deliveries fail.
+     */
+    private void settle(TicketOutboxEvent outbox, List<TicketDelivery> unsent, Instant now) {
+        if (unsent.isEmpty()) {
+            outbox.setStatus("SENT");
+            outbox.setSentAt(now);
+        } else if (outbox.getAttempts() < BACKOFF_MINUTES.length) {
+            outbox.setNextAttemptAt(now.plus(Duration.ofMinutes(BACKOFF_MINUTES[outbox.getAttempts()])));
+            outbox.setAttempts(outbox.getAttempts() + 1);
+            outbox.setStatus("RETRY_SCHEDULED");
+        } else {
+            outbox.setStatus("FAILED");
+            unsent.forEach(delivery -> delivery.setStatus("FAILED"));
+            deliveryRepository.saveAll(unsent);
+        }
+        outboxRepository.save(outbox);
     }
 
     public List<TargetAudience> resolveAudiences(TicketOutboxEvent outbox, Ticket ticket) {
@@ -135,7 +142,7 @@ public class TicketOutboxDispatcher {
                     addUserTargets(result, a, "TICKET_EVENT", true, true);
                 }
             }
-            case "ASSIGNMENT" -> {
+            case "ASSIGNMENT", "ASSIGNED" -> {
                 if (reporter != null) {
                     addUserTargets(result, reporter, "TICKET_EVENT", true, true);
                 }
@@ -148,7 +155,7 @@ public class TicketOutboxDispatcher {
                     addUserTargets(result, reporter, "TICKET_EVENT", true, true);
                 }
             }
-            case "CONFIRMATION_REMINDER" -> {
+            case "CONFIRMATION_REMINDER", "CONFIRMATION_REMINDED" -> {
                 if (reporter != null) {
                     addUserTargets(result, reporter, "CONFIRMATION_REMINDER", true, true);
                 }
@@ -214,7 +221,7 @@ public class TicketOutboxDispatcher {
                     }
                 }
             }
-            case "ASSIGNMENT_ATTENTION_CHANGED" -> {
+            case "ASSIGNMENT_ATTENTION_CHANGED", "ASSIGNMENT_ATTENTION_RAISED" -> {
                 for (User a : admins) {
                     addUserTargets(result, a, "ASSIGNMENT_ATTENTION", true, true);
                 }

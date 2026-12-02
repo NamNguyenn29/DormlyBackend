@@ -33,6 +33,9 @@ public class TicketSummaryResponseDto {
     private String reporterName;
     private List<TicketAssigneeResponseDto> assignees;
     private LocalDateTime createdAt;
+    /** Location the ticket was filed for, as in the detail response; {@code null} when none is known. */
+    private UUID buildingNodeId;
+    private String buildingNodeName;
 
     // Phase 3 fields
     private Long version;

@@ -30,6 +30,8 @@ public interface TicketRepository extends JpaRepository<Ticket, UUID>, JpaSpecif
     @Query("SELECT DISTINCT t FROM Ticket t LEFT JOIN FETCH t.assignees WHERE t.status IN :statuses AND t.phase3EnabledAt IS NOT NULL")
     List<Ticket> findPhase3ByStatusIn(@Param("statuses") Collection<TicketStatus> statuses);
 
+    long countByPhase3EnabledAtIsNull();
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT t FROM Ticket t WHERE t.id = :id")
     Optional<Ticket> findForCommand(@Param("id") UUID id);
@@ -46,6 +48,7 @@ public interface TicketRepository extends JpaRepository<Ticket, UUID>, JpaSpecif
             SELECT DISTINCT t FROM Ticket t
             LEFT JOIN FETCH t.reporter
             LEFT JOIN FETCH t.assignees
+            LEFT JOIN FETCH t.buildingNode
             WHERE t.reporter.id = :reporterId
               AND (:status IS NULL OR t.status = :status)
             ORDER BY t.auditMetaData.createdAt DESC
@@ -90,6 +93,7 @@ public interface TicketRepository extends JpaRepository<Ticket, UUID>, JpaSpecif
             SELECT DISTINCT t FROM Ticket t
             LEFT JOIN FETCH t.reporter
             LEFT JOIN FETCH t.assignees
+            LEFT JOIN FETCH t.buildingNode
             ORDER BY t.priority DESC, t.auditMetaData.createdAt DESC
             """)
     List<Ticket> findAllForBoard();

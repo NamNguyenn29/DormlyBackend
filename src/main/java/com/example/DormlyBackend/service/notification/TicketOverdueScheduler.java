@@ -147,7 +147,7 @@ public class TicketOverdueScheduler {
                     if (TicketSlaRule.isOverdue(t.getResponseDueAt(), null, now)) {
                         if (t.getResponseBreachedAt() == null) {
                             lifecycleService.latchResponseBreach(t.getId(), t.getCurrentCycleId(), t.getVersion(), now);
-                            t = ticketRepository.findById(t.getId()).orElse(t);
+                            t = ticketRepository.findDetailById(t.getId()).orElse(t);
                             actionTaken = true;
                         }
 
@@ -155,6 +155,8 @@ public class TicketOverdueScheduler {
                         if (t.getResponseRemindedAt() == null || !now.isBefore(t.getResponseRemindedAt().plus(Duration.ofHours(24)))) {
                             t.setResponseRemindedAt(now);
                             ticketRepository.save(t);
+                            // The save moved the version on; the resolution check below needs the new one
+                            t = ticketRepository.findDetailById(t.getId()).orElse(t);
                             sendSlaAlert(t, "RESPONSE", admins);
                             actionTaken = true;
                         }
@@ -170,7 +172,8 @@ public class TicketOverdueScheduler {
                             if (TicketSlaRule.isOverdue(cycle.getResolutionDueAt(), null, now)) {
                                 if (cycle.getResolutionBreachedAt() == null) {
                                     lifecycleService.latchResolutionBreach(t.getId(), t.getCurrentCycleId(), t.getVersion(), now);
-                                    t = ticketRepository.findById(t.getId()).orElse(t);
+                                    t = ticketRepository.findDetailById(t.getId()).orElse(t);
+                                    cycle = cycleRepository.findById(cycle.getId()).orElse(cycle);
                                     actionTaken = true;
                                 }
 

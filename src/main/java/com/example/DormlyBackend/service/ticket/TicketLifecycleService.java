@@ -145,6 +145,7 @@ public class TicketLifecycleService {
         String fingerprint = TicketCommandFingerprint.hash(TicketOperation.RESOLVE, validNote, ctx.expectedVersion(), staged.fingerprint());
 
         return executor.execute(ticketId, TicketOperation.RESOLVE, ctx, fingerprint, (ticket, actor, now) -> {
+            requireConverted(ticket);
             TicketStatus fromStatus = ticket.getStatus();
 
             TicketProcessingCycle cycle = cycleRepository.findById(ticket.getCurrentCycleId())
@@ -243,6 +244,7 @@ public class TicketLifecycleService {
         String fingerprint = TicketCommandFingerprint.hash(TicketOperation.CONFIRM, "confirm", ctx.expectedVersion(), "");
 
         return executor.execute(ticketId, TicketOperation.CONFIRM, ctx, fingerprint, (ticket, actor, now) -> {
+            requireConverted(ticket);
             TicketStatus fromStatus = ticket.getStatus();
             UUID closureEventId = UUID.randomUUID();
 
@@ -273,6 +275,7 @@ public class TicketLifecycleService {
         String fingerprint = TicketCommandFingerprint.hash(TicketOperation.REQUEST_REWORK, validReason, ctx.expectedVersion(), staged.fingerprint());
 
         return executor.execute(ticketId, TicketOperation.REQUEST_REWORK, ctx, fingerprint, (ticket, actor, now) -> {
+            requireConverted(ticket);
             TicketStatus fromStatus = ticket.getStatus();
 
             int nextCycleNo = cycleRepository.findByTicketIdOrderByCycleNoDesc(ticket.getId())
@@ -341,6 +344,7 @@ public class TicketLifecycleService {
         String fingerprint = TicketCommandFingerprint.hash(TicketOperation.WITHDRAW_RESOLUTION, validReason, ctx.expectedVersion(), "");
 
         return executor.execute(ticketId, TicketOperation.WITHDRAW_RESOLUTION, ctx, fingerprint, (ticket, actor, now) -> {
+            requireConverted(ticket);
             TicketStatus fromStatus = ticket.getStatus();
 
             int nextCycleNo = cycleRepository.findByTicketIdOrderByCycleNoDesc(ticket.getId())
@@ -394,6 +398,7 @@ public class TicketLifecycleService {
         String fingerprint = TicketCommandFingerprint.hash(TicketOperation.ADMIN_CLOSE, validReason, ctx.expectedVersion(), "");
 
         return executor.execute(ticketId, TicketOperation.ADMIN_CLOSE, ctx, fingerprint, (ticket, actor, now) -> {
+            requireConverted(ticket);
             TicketStatus fromStatus = ticket.getStatus();
             UUID closureEventId = UUID.randomUUID();
 
@@ -415,6 +420,17 @@ public class TicketLifecycleService {
 
             return new TicketMutationResult(List.of(draft), null);
         });
+    }
+
+    /**
+     * Refuses the steps that close or open a handling cycle until the ticket has been converted: a
+     * ticket from before the current flow has no cycle, and writing closure data to it would be
+     * indistinguishable from data the conversion has to preserve.
+     */
+    private static void requireConverted(Ticket ticket) {
+        if (ticket.getPhase3EnabledAt() == null) {
+            throw ExceptionFactory.business(ErrorCode.TICKET_AWAITING_CONVERSION);
+        }
     }
 
     @Transactional

@@ -18,13 +18,18 @@ import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+/**
+ * Sends one recorded message to one recipient and records the delivery result.
+ * <p>
+ * It never settles the outbox event: an event can have several recipients, so only
+ * {@link TicketOutboxDispatcher}, which sees all of them, may mark it sent, retry it or give up.
+ */
 @Service
 @RequiredArgsConstructor
 @Slf4j
@@ -38,8 +43,15 @@ public class TicketDeliveryService {
     private final EmailSender emailSender;
     private final SimpMessagingTemplate messagingTemplate;
 
-    private static final int[] BACKOFF_MINUTES = {1, 5, 15, 60, 240};
-
+    /**
+     * Delivers one pending message, re-checking that the recipient may still receive it.
+     *
+     * @param deliveryId delivery row to send
+     * @param now        time recorded as the delivery time
+     * @return {@code SENT} or {@code SKIPPED_UNAUTHORIZED} when nothing is left to do,
+     *         {@code RETRY_SCHEDULED} when the channel failed and the message is still owed,
+     *         {@code FAILED} when the delivery or its ticket no longer exists
+     */
     @Transactional
     public DeliveryResult deliver(UUID deliveryId, Instant now) {
         TicketDelivery delivery = deliveryRepository.findById(deliveryId).orElse(null);
@@ -80,7 +92,8 @@ public class TicketDeliveryService {
 
         boolean isInternal = "INTERNAL_NOTE_ADDED".equalsIgnoreCase(outbox.getEventType())
                 || "INTERNAL_NOTE".equalsIgnoreCase(delivery.getKind())
-                || "ASSIGNMENT_ATTENTION_CHANGED".equalsIgnoreCase(outbox.getEventType());
+                || "ASSIGNMENT_ATTENTION_CHANGED".equalsIgnoreCase(outbox.getEventType())
+                || "ASSIGNMENT_ATTENTION_RAISED".equalsIgnoreCase(outbox.getEventType());
 
         if (isInternal && (!actor.admin() && !actor.staff())) {
             log.warn("[DELIVERY] User {} revoked staff/admin role for internal notification", delivery.getRecipient());
@@ -124,36 +137,17 @@ public class TicketDeliveryService {
             delivery.setStatus("SENT");
             delivery.setDeliveredAt(now);
             deliveryRepository.save(delivery);
-
-            outbox.setStatus("SENT");
-            outbox.setSentAt(now);
-            outboxRepository.save(outbox);
             return DeliveryResult.SENT;
 
         } catch (Exception e) {
             log.error("[DELIVERY] Failed to deliver {} to recipient {}", deliveryId, delivery.getRecipient(), e);
 
-            int attempts = outbox.getAttempts();
-            if (attempts < BACKOFF_MINUTES.length) {
-                int delayMin = BACKOFF_MINUTES[attempts];
-                outbox.setAttempts(attempts + 1);
-                outbox.setNextAttemptAt(now.plus(Duration.ofMinutes(delayMin)));
-                outbox.setStatus("RETRY_SCHEDULED");
-                outbox.setLastError(e.getMessage());
-                outboxRepository.save(outbox);
+            outbox.setLastError(e.getMessage());
+            outboxRepository.save(outbox);
 
-                delivery.setStatus("RETRY_SCHEDULED");
-                deliveryRepository.save(delivery);
-                return DeliveryResult.RETRY_SCHEDULED;
-            } else {
-                outbox.setStatus("FAILED");
-                outbox.setLastError(e.getMessage());
-                outboxRepository.save(outbox);
-
-                delivery.setStatus("FAILED");
-                deliveryRepository.save(delivery);
-                return DeliveryResult.FAILED;
-            }
+            delivery.setStatus("RETRY_SCHEDULED");
+            deliveryRepository.save(delivery);
+            return DeliveryResult.RETRY_SCHEDULED;
         }
     }
 

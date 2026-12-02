@@ -1,5 +1,6 @@
 package com.example.DormlyBackend.service.notification;
 
+import static org.mockito.ArgumentMatchers.argThat;
 import com.example.DormlyBackend.dto.notification.NotificationEvent;
 import com.example.DormlyBackend.entity.authentication.Role;
 import com.example.DormlyBackend.entity.authentication.User;
@@ -216,45 +217,20 @@ public class TicketDeliveryIntegrationTest {
                 .createdAt(now)
                 .build());
 
-        // Attempt 1: retry in 1 minute
-        DeliveryResult r1 = deliveryService.deliver(delivery.getId(), now);
-        assertEquals(DeliveryResult.RETRY_SCHEDULED, r1);
-        outbox = outboxRepository.findById(outbox.getId()).orElseThrow();
-        assertEquals(1, outbox.getAttempts());
-        assertEquals(now.plus(Duration.ofMinutes(1)), outbox.getNextAttemptAt());
-        assertEquals("RETRY_SCHEDULED", outbox.getStatus());
-
-        // Attempt 2: retry in 5 minutes
-        DeliveryResult r2 = deliveryService.deliver(delivery.getId(), now);
-        assertEquals(DeliveryResult.RETRY_SCHEDULED, r2);
-        outbox = outboxRepository.findById(outbox.getId()).orElseThrow();
-        assertEquals(2, outbox.getAttempts());
-        assertEquals(now.plus(Duration.ofMinutes(5)), outbox.getNextAttemptAt());
-
-        // Attempt 3: retry in 15 minutes
-        DeliveryResult r3 = deliveryService.deliver(delivery.getId(), now);
-        assertEquals(DeliveryResult.RETRY_SCHEDULED, r3);
-        outbox = outboxRepository.findById(outbox.getId()).orElseThrow();
-        assertEquals(3, outbox.getAttempts());
-        assertEquals(now.plus(Duration.ofMinutes(15)), outbox.getNextAttemptAt());
-
-        // Attempt 4: retry in 60 minutes
-        DeliveryResult r4 = deliveryService.deliver(delivery.getId(), now);
-        assertEquals(DeliveryResult.RETRY_SCHEDULED, r4);
-        outbox = outboxRepository.findById(outbox.getId()).orElseThrow();
-        assertEquals(4, outbox.getAttempts());
-        assertEquals(now.plus(Duration.ofMinutes(60)), outbox.getNextAttemptAt());
-
-        // Attempt 5: retry in 240 minutes
-        DeliveryResult r5 = deliveryService.deliver(delivery.getId(), now);
-        assertEquals(DeliveryResult.RETRY_SCHEDULED, r5);
-        outbox = outboxRepository.findById(outbox.getId()).orElseThrow();
-        assertEquals(5, outbox.getAttempts());
-        assertEquals(now.plus(Duration.ofMinutes(240)), outbox.getNextAttemptAt());
+        // Each failed pass waits longer than the one before
+        Instant attemptAt = now;
+        int attempt = 0;
+        for (int delayMinutes : new int[]{1, 5, 15, 60, 240}) {
+            outboxDispatcher.dispatchBatch(attemptAt, 10);
+            outbox = outboxRepository.findById(outbox.getId()).orElseThrow();
+            assertEquals(++attempt, outbox.getAttempts());
+            assertEquals(attemptAt.plus(Duration.ofMinutes(delayMinutes)), outbox.getNextAttemptAt());
+            assertEquals("RETRY_SCHEDULED", outbox.getStatus());
+            attemptAt = outbox.getNextAttemptAt();
+        }
 
         // Attempt 6: Max retries exhausted -> FAILED
-        DeliveryResult r6 = deliveryService.deliver(delivery.getId(), now);
-        assertEquals(DeliveryResult.FAILED, r6);
+        outboxDispatcher.dispatchBatch(attemptAt, 10);
         outbox = outboxRepository.findById(outbox.getId()).orElseThrow();
         assertEquals("FAILED", outbox.getStatus());
         delivery = deliveryRepository.findById(delivery.getId()).orElseThrow();
@@ -386,5 +362,141 @@ public class TicketDeliveryIntegrationTest {
         reset(emailSender);
         digestScheduler.runAt(now.plus(Duration.ofHours(1)));
         verify(emailSender, never()).send(argThat(e -> staff.getEmail().equalsIgnoreCase(e.getRecipient())));
+    }
+
+    @Test
+    @DisplayName("A later successful recipient does not stop a failed one from being retried")
+    void testFailedRecipientIsRetriedWhenALaterOneSucceeds() throws Exception {
+        Ticket ticket = createActiveTicket("TKT-PARTIAL-01", TicketStatus.IN_PROGRESS);
+        Instant now = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+        // ASSIGNMENT reaches the reporter first, then the assignee.
+        doThrow(new RuntimeException("mailbox unavailable"))
+                .when(emailSender).send(argThat(e -> e != null && reporter.getEmail().equals(e.getRecipient())));
+        TicketOutboxEvent outbox = outboxRepository.save(TicketOutboxEvent.builder()
+                .ticketId(ticket.getId())
+                .eventType("ASSIGNMENT")
+                .status("PENDING")
+                .createdAt(now)
+                .nextAttemptAt(now)
+                .build());
+
+        outboxDispatcher.dispatchBatch(now, 10);
+
+        TicketOutboxEvent afterFirst = outboxRepository.findById(outbox.getId()).orElseThrow();
+        assertEquals("RETRY_SCHEDULED", afterFirst.getStatus());
+        assertEquals(1, afterFirst.getAttempts());
+        verify(emailSender).send(argThat(e -> staff.getEmail().equals(e.getRecipient())));
+
+        reset(emailSender);
+        outboxDispatcher.dispatchBatch(afterFirst.getNextAttemptAt(), 10);
+
+        verify(emailSender, times(1)).send(argThat(e -> reporter.getEmail().equals(e.getRecipient())));
+        verify(emailSender, never()).send(argThat(e -> staff.getEmail().equals(e.getRecipient())));
+        assertEquals("SENT", outboxRepository.findById(outbox.getId()).orElseThrow().getStatus());
+    }
+
+    @Test
+    @DisplayName("Several failing recipients use up one attempt per dispatch, not one each")
+    void testAttemptsAreCountedPerDispatchNotPerRecipient() throws Exception {
+        Ticket ticket = createActiveTicket("TKT-ALL-FAIL-01", TicketStatus.IN_PROGRESS);
+        Instant now = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+        doThrow(new RuntimeException("SMTP down")).when(emailSender).send(any());
+        TicketOutboxEvent outbox = outboxRepository.save(TicketOutboxEvent.builder()
+                .ticketId(ticket.getId())
+                .eventType("ASSIGNMENT")
+                .status("PENDING")
+                .createdAt(now)
+                .nextAttemptAt(now)
+                .build());
+
+        outboxDispatcher.dispatchBatch(now, 10);
+
+        TicketOutboxEvent after = outboxRepository.findById(outbox.getId()).orElseThrow();
+        assertEquals(1, after.getAttempts());
+        assertEquals(now.plus(Duration.ofMinutes(1)), after.getNextAttemptAt());
+    }
+
+    private TicketOutboxEvent queue(Ticket ticket, String eventType) {
+        Instant due = Instant.now().minusSeconds(5);
+        return outboxRepository.save(TicketOutboxEvent.builder()
+                .ticketId(ticket.getId())
+                .eventType(eventType)
+                .status("PENDING")
+                .createdAt(due)
+                .nextAttemptAt(due)
+                .build());
+    }
+
+    private List<String> recipientsOf(TicketOutboxEvent outbox) {
+        return deliveryRepository.findByOutboxEventId(outbox.getId()).stream()
+                .map(TicketDelivery::getRecipient)
+                .toList();
+    }
+
+    @Test
+    @DisplayName("The timer's dispatch entry point delivers a queued event")
+    void testScheduledDispatchDeliversQueuedEvent() throws Exception {
+        Ticket ticket = createActiveTicket("TKT-TIMER-01", TicketStatus.RESOLVED);
+        TicketOutboxEvent outbox = queue(ticket, "RESOLVED");
+
+        outboxDispatcher.dispatchScheduled();
+
+        assertEquals("SENT", outboxRepository.findById(outbox.getId()).orElseThrow().getStatus());
+        verify(emailSender).send(argThat(e -> reporter.getEmail().equals(e.getRecipient())));
+    }
+
+    @Test
+    @DisplayName("The timer's digest entry point sends the overdue summary")
+    void testScheduledDigestSendsOverdueSummary() throws Exception {
+        Ticket ticket = createActiveTicket("TKT-TIMER-02", TicketStatus.OPEN);
+        ticket.setResponseStartedAt(Instant.now().minus(Duration.ofHours(5)));
+        ticket.setResponseDueAt(Instant.now().minus(Duration.ofHours(1)));
+        ticketRepository.saveAndFlush(ticket);
+
+        digestScheduler.runScheduled();
+
+        verify(emailSender).send(argThat(e -> staff.getEmail().equals(e.getRecipient())
+                && e.getMessage().contains(ticket.getCode())));
+    }
+
+    @Test
+    @DisplayName("An assignment reaches the assigned staff member as well as the reporter")
+    void testAssignmentEventReachesAssignee() {
+        TicketOutboxEvent outbox = queue(createActiveTicket("TKT-ROUTE-01", TicketStatus.OPEN), "ASSIGNED");
+
+        outboxDispatcher.dispatchBatch(Instant.now(), 10);
+
+        assertTrue(recipientsOf(outbox).containsAll(List.of(staff.getEmail(), reporter.getEmail())));
+    }
+
+    @Test
+    @DisplayName("A lost-assignee alert goes to administrators, not to the reporter")
+    void testAssignmentAttentionGoesToAdministrators() {
+        TicketOutboxEvent outbox = queue(
+                createActiveTicket("TKT-ROUTE-02", TicketStatus.IN_PROGRESS), "ASSIGNMENT_ATTENTION_RAISED");
+
+        outboxDispatcher.dispatchBatch(Instant.now(), 10);
+
+        List<String> recipients = recipientsOf(outbox);
+        assertTrue(recipients.contains(admin.getEmail()));
+        assertFalse(recipients.contains(reporter.getEmail()));
+    }
+
+    @Test
+    @DisplayName("A lost-assignee alert addressed to a non-operator is not sent")
+    void testAssignmentAttentionIsRecheckedAtSendTime() {
+        TicketOutboxEvent outbox = queue(
+                createActiveTicket("TKT-ROUTE-03", TicketStatus.IN_PROGRESS), "ASSIGNMENT_ATTENTION_RAISED");
+        TicketDelivery delivery = deliveryRepository.save(TicketDelivery.builder()
+                .outboxEvent(outbox)
+                .recipient(reporter.getEmail())
+                .channel("EMAIL")
+                .kind("TICKET_EVENT")
+                .status("PENDING")
+                .createdAt(Instant.now())
+                .build());
+
+        assertEquals(DeliveryResult.SKIPPED_UNAUTHORIZED, deliveryService.deliver(delivery.getId(), Instant.now()));
+        verifyNoInteractions(emailSender);
     }
 }
