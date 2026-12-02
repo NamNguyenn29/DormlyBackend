@@ -25,6 +25,7 @@ public interface BuildingNodeMapper {
     @Mapping(target = "nodeType", ignore = true)
     @Mapping(target = "children", ignore = true)
     @Mapping(target = "auditMetaData", ignore = true)
+    @Mapping(target = "currentOccupancy", ignore = true)
     BuildingNode toEntity(BuildingNodeRequest request);
 
     @Mapping(target = "id", ignore = true)
@@ -32,6 +33,7 @@ public interface BuildingNodeMapper {
     @Mapping(target = "nodeType", ignore = true)
     @Mapping(target = "children", ignore = true)
     @Mapping(target = "auditMetaData", ignore = true)
+    @Mapping(target = "currentOccupancy", ignore = true)
     void updateBuildingNodeFromRequest(@MappingTarget BuildingNode buildingNode, BuildingNodeRequest request);
 
     default NodeType mapNodeTypeId(String nodeTypeId) {

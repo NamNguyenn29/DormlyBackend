@@ -2,12 +2,12 @@ package com.example.DormlyBackend.controller;
 
 import com.example.DormlyBackend.configuration.security.UserPrincipal;
 import com.example.DormlyBackend.dto.request.RoomTransferRequest;
-
+import com.example.DormlyBackend.dto.request.TransferExecutionRequest;
 import com.example.DormlyBackend.dto.request.TransferRequestStatusUpdateRequest;
 import com.example.DormlyBackend.dto.response.ApiResponse;
 import com.example.DormlyBackend.dto.response.TransferRequestResponseDto;
 import com.example.DormlyBackend.entity.authentication.User;
-import com.example.DormlyBackend.enums.TransferRequestStatus;
+import com.example.DormlyBackend.enums.TransferExecutionStatus;
 import com.example.DormlyBackend.service.RoomTransferRequestMeService;
 import com.example.DormlyBackend.service.TransferRequestAdminService;
 import com.example.DormlyBackend.service.UserService;
@@ -90,12 +90,34 @@ public class TransferRequestController {
     @PatchMapping("{id}/status")
     public ApiResponse<TransferRequestResponseDto> updateStatus(
             @PathVariable UUID id,
-            @RequestBody TransferRequestStatusUpdateRequest request) {
+            @RequestBody @Valid TransferRequestStatusUpdateRequest request) {
 
         String reviewerEmail = currentUserEmail();
+        return transferResponse("Update transfer request status successfully",
+                transferRequestAdminService.updateStatus(id, request, reviewerEmail));
+    }
+
+    /**
+     * Carries out an approved transfer that is waiting or has failed. Safe to repeat: once the student
+     * has moved, further calls return the same result.
+     */
+    @PreAuthorize("hasAnyRole('ADMIN','STAFF')")
+    @PostMapping("{id}/execute")
+    public ApiResponse<TransferRequestResponseDto> execute(
+            @PathVariable UUID id,
+            @RequestBody(required = false) TransferExecutionRequest request) {
+
+        UUID toRoomId = request != null ? request.getToRoomId() : null;
+        return transferResponse("Transfer request executed",
+                transferRequestAdminService.execute(id, toRoomId, currentUserEmail()));
+    }
+
+    private ApiResponse<TransferRequestResponseDto> transferResponse(String successMessage,
+                                                                     TransferRequestResponseDto result) {
+        boolean moveFailed = result.getExecutionStatus() == TransferExecutionStatus.FAILED;
         return ApiResponse.<TransferRequestResponseDto>builder()
-                .message("Update transfer request status successfully")
-                .result(transferRequestAdminService.updateStatus(id, request, reviewerEmail))
+                .message(moveFailed ? "Transfer request approved, but the student was not moved" : successMessage)
+                .result(result)
                 .build();
     }
 

@@ -81,6 +81,7 @@ public class SecurityConfig {
                                                 .requestMatchers(HttpMethod.DELETE, "/api/building-nodes/*", "/api/node-types/*").hasRole("ADMIN")
                                                 .requestMatchers(HttpMethod.PATCH, "/api/users/me/documents/*/status", "/api/transfer-request/*/status").hasAnyRole("ADMIN", "STAFF")
                                                 .requestMatchers(HttpMethod.DELETE, "/api/transfer-request/*").hasAnyRole("ADMIN", "STAFF")
+                                                .requestMatchers(HttpMethod.POST, "/api/transfer-request/*/execute").hasAnyRole("ADMIN", "STAFF")
                                                 .requestMatchers(HttpMethod.GET, "/api/users/*").hasAnyRole("ADMIN", "STAFF", "USER")
                                                 .requestMatchers(HttpMethod.GET, "/api/invoices/*", "/api/users/me/invoices").hasAnyRole("ADMIN", "STAFF", "USER")
                                                 .requestMatchers(HttpMethod.GET, "/api/users/me/tickets", "/api/users/me/tickets/*", "/api/users/me/tickets/*/history", "/api/users/me/tickets/*/reopen-requests", "/api/ticket-attachments/*").hasAnyRole("ADMIN", "STAFF", "USER")

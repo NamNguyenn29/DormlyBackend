@@ -64,7 +64,8 @@ public class BuildingNode {
     @Column(name = "max_capacity", nullable = true)
     private Long maxCapacity;
 
-    @Column(name = "current_occupancy", nullable = false)
+    // Derived from room_assignments; only BuildingNodeRepository.refreshOccupancy may change it.
+    @Column(name = "current_occupancy", nullable = false, updatable = false)
     private Long currentOccupancy = 0L;
 
     @Column(name = "gender_policy", nullable = true)

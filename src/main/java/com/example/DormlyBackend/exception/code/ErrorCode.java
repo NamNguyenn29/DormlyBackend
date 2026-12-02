@@ -47,7 +47,14 @@ public enum ErrorCode {
     TICKET_IDEMPOTENCY_CONFLICT("TKT-018", HttpStatus.CONFLICT, "Idempotency key reused with different parameters"),
     TICKET_EVIDENCE_LOCKED("TKT-019", HttpStatus.CONFLICT, "Attachment is locked as resolution/rework/reopen evidence"),
 
-    INVOICE_ALREADY_PAID("INV-001", HttpStatus.CONFLICT, "Invoice {0} has already been paid");
+    INVOICE_ALREADY_PAID("INV-001", HttpStatus.CONFLICT, "Invoice {0} has already been paid"),
+
+    // --- Room assignment and transfer ---
+    ROOM_ALLOCATION_BUSY("ROOM-001", HttpStatus.CONFLICT, "Room allocation is busy, please retry"),
+    TRANSFER_ALREADY_PROCESSED("TRF-001", HttpStatus.CONFLICT, "Transfer request has already been processed"),
+    TRANSFER_NOT_APPROVED("TRF-002", HttpStatus.CONFLICT, "Only an approved transfer request can be executed"),
+    TRANSFER_TARGET_REQUIRED("TRF-003", HttpStatus.BAD_REQUEST, "toRoomId is required to execute this transfer"),
+    TRANSFER_ALREADY_MOVED("TRF-004", HttpStatus.CONFLICT, "This request already moved the student to another room");
 
 
     private final String code;
