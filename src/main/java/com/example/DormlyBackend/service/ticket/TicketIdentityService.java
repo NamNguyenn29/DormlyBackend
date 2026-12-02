@@ -43,7 +43,7 @@ public class TicketIdentityService {
                 if ("ADMIN".equalsIgnoreCase(r.getName())) {
                     isAdmin = true;
                 }
-                if ("STAFF".equalsIgnoreCase(r.getName()) || "MANAGER".equalsIgnoreCase(r.getName())) {
+                if ("STAFF".equalsIgnoreCase(r.getName())) {
                     isStaff = true;
                 }
             }
@@ -65,8 +65,7 @@ public class TicketIdentityService {
                 if (u.isActive() && !u.getId().equals(reporterId)) {
                     boolean hasBqlRole = u.getRoles() != null && u.getRoles().stream()
                             .anyMatch(r -> "ADMIN".equalsIgnoreCase(r.getName())
-                                    || "STAFF".equalsIgnoreCase(r.getName())
-                                    || "MANAGER".equalsIgnoreCase(r.getName()));
+                                    || "STAFF".equalsIgnoreCase(r.getName()));
                     if (hasBqlRole) {
                         effectiveAssigneeIds.add(u.getId());
                     }

@@ -13,6 +13,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
+@PreAuthorize("hasAnyRole('ADMIN','STAFF')")
 @RestController
 @RequestMapping("/api/room-assignments")
 @RequiredArgsConstructor

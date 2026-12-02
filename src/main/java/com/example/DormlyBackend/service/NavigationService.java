@@ -1,6 +1,7 @@
 package com.example.DormlyBackend.service;
 
 import com.example.DormlyBackend.dto.request.NavigationRequest;
+import com.example.DormlyBackend.configuration.security.UserPrincipal;
 import com.example.DormlyBackend.dto.response.NavigationResponseDto;
 import com.example.DormlyBackend.entity.authentication.Navigation;
 import com.example.DormlyBackend.entity.authentication.Permission;
@@ -124,16 +125,21 @@ public class NavigationService {
         return dto;
     }
 
+    /**
+     * Returns the authenticated subject's navigation tree, filtered by permission.
+     *
+     * @return permitted roots and descendants for the current session
+     */
     public List<NavigationResponseDto> getMyNavigationsTree() {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         if (auth == null || auth.getName() == null) {
             return Collections.emptyList();
         }
 
-        String email = auth.getName();
-
-        // load user with roles
-        var userOpt = userRepository.findUserWithRolesByEmail(email);
+        // Use the server-side identity associated with the authenticated session.
+        var userOpt = auth.getPrincipal() instanceof UserPrincipal principal
+                ? userRepository.findUserWithRoles(principal.getId())
+                : userRepository.findUserWithRolesByEmail(auth.getName());
         if (userOpt.isEmpty()) {
             return Collections.emptyList();
         }
@@ -160,19 +166,15 @@ public class NavigationService {
                 })
                 .collect(Collectors.toList());
 
-        // Build recursive tree by reusing NavigationService mapper logic is not
-        // possible since it's private.
-        // Simple approach: return top-level navigations among allowed, and recursively
-        // include children.
-        // We rely on entity relationships for children.
+        boolean showAuditIdentities = auth.getAuthorities().stream().anyMatch(a ->
+                "ROLE_ADMIN".equals(a.getAuthority()) || "ROLE_STAFF".equals(a.getAuthority()));
         return allowed.stream()
                 .filter(n -> n.getParent() == null)
-                .map(this::toTree)
+                .map(n -> toTree(n, codes, showAuditIdentities))
                 .collect(Collectors.toList());
     }
 
-    private NavigationResponseDto toTree(Navigation navigation) {
-        // This assumes NavigationService's cycle safety; for me it's fine.
+    private NavigationResponseDto toTree(Navigation navigation, Set<String> codes, boolean showAuditIdentities) {
         return NavigationResponseDto.builder()
                 .id(navigation.getId() != null ? navigation.getId().toString() : null)
                 .name(navigation.getName())
@@ -186,11 +188,15 @@ public class NavigationService {
                 .permissions(navigation.getPermissions() == null ? null
                         : navigation.getPermissions().stream().map(Permission::getCode).collect(Collectors.toSet()))
                 .children(navigation.getChildren() == null ? null
-                        : navigation.getChildren().stream().map(this::toTree).collect(Collectors.toSet()))
+                        : navigation.getChildren().stream()
+                                .filter(child -> child.getPermissions() != null && child.getPermissions().stream()
+                                        .anyMatch(permission -> codes.contains(permission.getCode())))
+                                .map(child -> toTree(child, codes, showAuditIdentities))
+                                .collect(Collectors.toSet()))
                 .createdAt(navigation.getAudit() != null ? navigation.getAudit().getCreatedAt() : null)
                 .updatedAt(navigation.getAudit() != null ? navigation.getAudit().getUpdatedAt() : null)
-                .createdBy(navigation.getAudit() != null ? navigation.getAudit().getCreatedBy() : null)
-                .updatedBy(navigation.getAudit() != null ? navigation.getAudit().getUpdatedBy() : null)
+                .createdBy(showAuditIdentities && navigation.getAudit() != null ? navigation.getAudit().getCreatedBy() : null)
+                .updatedBy(showAuditIdentities && navigation.getAudit() != null ? navigation.getAudit().getUpdatedBy() : null)
                 .build();
     }
 }

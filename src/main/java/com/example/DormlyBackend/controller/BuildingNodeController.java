@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -24,7 +25,9 @@ import org.springframework.web.bind.annotation.RestController;
 public class BuildingNodeController {
 
     private final BuildingNodeService buildingNodeService;
+    private final com.example.DormlyBackend.policy.InvoiceAccessPolicy accessPolicy;
 
+    @PreAuthorize("hasRole('ADMIN')")
     @PostMapping
     public ResponseEntity<ApiResponse<BuildingNodeResponseDto>> create(
             @RequestBody @Valid BuildingNodeRequest request) {
@@ -36,9 +39,11 @@ public class BuildingNodeController {
     @GetMapping("/{id}")
     public ResponseEntity<ApiResponse<BuildingNodeResponseDto>> getById(@PathVariable UUID id) {
         var result = buildingNodeService.getById(id);
+        sanitize(result);
         return ResponseEntity.ok(ApiResponse.<BuildingNodeResponseDto>builder().result(result).build());
     }
 
+    @PreAuthorize("hasRole('ADMIN')")
     @PutMapping("/{id}")
     public ResponseEntity<ApiResponse<BuildingNodeResponseDto>> update(@PathVariable UUID id,
             @RequestBody @Valid BuildingNodeRequest request) {
@@ -46,6 +51,7 @@ public class BuildingNodeController {
         return ResponseEntity.ok(ApiResponse.<BuildingNodeResponseDto>builder().result(result).build());
     }
 
+    @PreAuthorize("hasRole('ADMIN')")
     @DeleteMapping("/{id}")
     public ResponseEntity<ApiResponse<Void>> delete(@PathVariable UUID id) {
         buildingNodeService.delete(id);
@@ -55,6 +61,7 @@ public class BuildingNodeController {
     @GetMapping
     public ResponseEntity<ApiResponse<List<BuildingNodeResponseDto>>> list() {
         var result = buildingNodeService.list();
+        result.forEach(this::sanitize);
         return ResponseEntity.ok(ApiResponse.<List<BuildingNodeResponseDto>>builder().result(result).build());
     }
 
@@ -63,6 +70,15 @@ public class BuildingNodeController {
     public ResponseEntity<ApiResponse<List<BuildingNodeResponseDto>>> treeByNodeLevel(
             @PathVariable("node-level") int nodeLevel) {
         var result = buildingNodeService.getTreeByNodeLevel(nodeLevel);
+        result.forEach(this::sanitize);
         return ResponseEntity.ok(ApiResponse.<List<BuildingNodeResponseDto>>builder().result(result).build());
+    }
+    private void sanitize(BuildingNodeResponseDto node) {
+        var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        if (!accessPolicy.isOperator(auth)) {
+            node.setCreatedBy(null);
+            node.setUpdatedBy(null);
+        }
+        if (node.getChildren() != null) node.getChildren().forEach(this::sanitize);
     }
 }

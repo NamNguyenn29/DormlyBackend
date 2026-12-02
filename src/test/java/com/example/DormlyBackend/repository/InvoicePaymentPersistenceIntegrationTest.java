@@ -45,7 +45,7 @@ class InvoicePaymentPersistenceIntegrationTest {
     @Test
     @DisplayName("Payment evidence columns are saved and reloaded")
     void savesAndReloadsPaymentEvidence() {
-        User student = fixtures.createUser("STUDENT");
+        User student = fixtures.createUser("USER");
         User staff = fixtures.createUser("STAFF");
         Invoice invoice = fixtures.createInvoice(student, InvoiceStatus.UNPAID);
 
@@ -68,7 +68,7 @@ class InvoicePaymentPersistenceIntegrationTest {
     @Test
     @DisplayName("A legacy PAID invoice without evidence maps to a DTO with null payment fields")
     void legacyPaidInvoiceHasNullEvidence() {
-        User student = fixtures.createUser("STUDENT");
+        User student = fixtures.createUser("USER");
         Invoice invoice = fixtures.createInvoice(student, InvoiceStatus.PAID);
         invoiceRepository.flush();
         entityManager.clear();

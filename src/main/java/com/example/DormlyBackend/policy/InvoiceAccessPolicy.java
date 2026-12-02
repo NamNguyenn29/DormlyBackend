@@ -2,6 +2,8 @@ package com.example.DormlyBackend.policy;
 
 import com.example.DormlyBackend.entity.building.Invoice;
 import org.springframework.stereotype.Component;
+import org.springframework.security.core.Authentication;
+import java.util.Objects;
 
 import java.util.UUID;
 
@@ -25,9 +27,16 @@ public class InvoiceAccessPolicy {
      * @return true for staff, or when the caller is the student the invoice is billed to
      */
     public boolean canView(Invoice invoice, UUID callerId, boolean isStaff) {
-        if (isStaff) {
-            return true;
-        }
-        return invoice.getRoomAssignment().getUser().getId().equals(callerId);
+        return canViewOwner(invoice.getRoomAssignment().getUser().getId(), callerId, isStaff);
+    }
+    /** Checks owner access using the same rule as invoice visibility. */
+    public boolean canViewOwner(UUID ownerId, UUID callerId, boolean isStaff) {
+        return isStaff || (ownerId != null && Objects.equals(ownerId, callerId));
+    }
+
+    /** Identifies an operator by exact role authority. */
+    public boolean isOperator(Authentication authentication) {
+        return authentication.getAuthorities().stream().anyMatch(a ->
+                a.getAuthority().equals("ROLE_ADMIN") || a.getAuthority().equals("ROLE_STAFF"));
     }
 }

@@ -42,6 +42,7 @@ public class StudentProfileController {
                 .build();
     }
 
+    @PreAuthorize("hasAnyRole('ADMIN','STAFF')")
     @GetMapping("/student-profiles")
     public ApiResponse<List<StudentProfileResponseDto>> listAll() {
         List<StudentProfileResponseDto> result = studentProfileService.listAll();

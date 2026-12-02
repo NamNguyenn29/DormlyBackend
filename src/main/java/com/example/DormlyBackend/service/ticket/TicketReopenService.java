@@ -189,7 +189,7 @@ public class TicketReopenService {
                         }
                         boolean isStaffOrAdmin = u.getRoles() != null && u.getRoles().stream()
                                 .map(Role::getName)
-                                .anyMatch(name -> "STAFF".equalsIgnoreCase(name) || "ADMIN".equalsIgnoreCase(name) || "MANAGER".equalsIgnoreCase(name));
+                                .anyMatch(name -> "STAFF".equalsIgnoreCase(name) || "ADMIN".equalsIgnoreCase(name));
                         if (!isStaffOrAdmin) {
                             throw ExceptionFactory.business(ErrorCode.TICKET_ASSIGNEE_NOT_STAFF, u.getFullName());
                         }

@@ -127,7 +127,7 @@ public class TicketPhase3ApiIntegrationTest {
     @Test
     @DisplayName("Step 1a: Missing version or Idempotency-Key returns HTTP 400")
     void missingVersionOrKeyReturns400() throws Exception {
-        User reporter = createUser("STUDENT", true);
+        User reporter = createUser("USER", true);
         Ticket ticket = createTicket(reporter);
 
         // Missing Idempotency-Key
@@ -151,7 +151,7 @@ public class TicketPhase3ApiIntegrationTest {
     @Test
     @DisplayName("Step 1b: Stale version returns HTTP 409 conflict")
     void staleVersionReturns409() throws Exception {
-        User reporter = createUser("STUDENT", true);
+        User reporter = createUser("USER", true);
         User staff = createUser("STAFF", true);
         Ticket ticket = createTicket(reporter);
 
@@ -175,30 +175,30 @@ public class TicketPhase3ApiIntegrationTest {
     }
 
     @Test
-    @DisplayName("Step 1c: Non-owner student access returns HTTP 404")
-    void nonOwnerStudentReturns404() throws Exception {
-        User reporter = createUser("STUDENT", true);
-        User otherStudent = createUser("STUDENT", true);
+    @DisplayName("Step 1c: Non-owner student access returns HTTP 403")
+    void nonOwnerStudentReturns403() throws Exception {
+        User reporter = createUser("USER", true);
+        User otherStudent = createUser("USER", true);
         Ticket ticket = createTicket(reporter);
 
-        // GET other student's ticket -> 404
+        // GET other student's ticket -> 403
         mockMvc.perform(get("/api/users/me/tickets/{ticketId}", ticket.getId())
                         .with(userAuth(otherStudent)))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isForbidden());
 
-        // POST action on other student's ticket -> 404
+        // POST action on other student's ticket -> 403
         mockMvc.perform(post("/api/users/me/tickets/{ticketId}/confirm", ticket.getId())
                         .with(userAuth(otherStudent))
                         .header("Idempotency-Key", "key-other")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(new TicketVersionRequest(ticket.getVersion()))))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isForbidden());
     }
 
     @Test
     @DisplayName("Step 1d: Unassigned Staff write returns HTTP 403")
     void unassignedStaffWriteReturns403() throws Exception {
-        User reporter = createUser("STUDENT", true);
+        User reporter = createUser("USER", true);
         User staff1 = createUser("STAFF", true);
         User staff2 = createUser("STAFF", true);
         Ticket ticket = createTicket(reporter);
@@ -223,7 +223,7 @@ public class TicketPhase3ApiIntegrationTest {
     @Test
     @DisplayName("Step 1e: Student GET has no internal comments or internal history events")
     void studentGetHasNoInternalDetails() throws Exception {
-        User reporter = createUser("STUDENT", true);
+        User reporter = createUser("USER", true);
         User staff = createUser("STAFF", true);
         Ticket ticket = createTicket(reporter);
 
@@ -253,7 +253,7 @@ public class TicketPhase3ApiIntegrationTest {
     @Test
     @DisplayName("Step 1f: allowedActions follows viewer and role")
     void allowedActionsFollowsViewer() throws Exception {
-        User reporter = createUser("STUDENT", true);
+        User reporter = createUser("USER", true);
         User staff = createUser("STAFF", true);
         User admin = createUser("ADMIN", true);
         Ticket ticket = createTicket(reporter);
@@ -282,7 +282,7 @@ public class TicketPhase3ApiIntegrationTest {
     @Test
     @DisplayName("Step 1g: Board has exactly 5 keys and student list is still an array")
     void boardAndStudentListStructure() throws Exception {
-        User reporter = createUser("STUDENT", true);
+        User reporter = createUser("USER", true);
         User admin = createUser("ADMIN", true);
         createTicket(reporter);
 
@@ -306,7 +306,7 @@ public class TicketPhase3ApiIntegrationTest {
     @Test
     @DisplayName("Step 1h: Resolve via old status route and direct CLOSED reopen blocked")
     void resolveViaStatusRouteAndDirectClosedReopenBlocked() throws Exception {
-        User reporter = createUser("STUDENT", true);
+        User reporter = createUser("USER", true);
         User staff = createUser("STAFF", true);
         Ticket ticket = createTicket(reporter);
 
@@ -346,7 +346,7 @@ public class TicketPhase3ApiIntegrationTest {
     @Test
     @DisplayName("Step 1i: Replayed action returns existing detail and replayed=true")
     void replayedActionReturnsReplayedTrue() throws Exception {
-        User reporter = createUser("STUDENT", true);
+        User reporter = createUser("USER", true);
         User staff = createUser("STAFF", true);
         Ticket ticket = createTicket(reporter);
 
@@ -373,7 +373,7 @@ public class TicketPhase3ApiIntegrationTest {
     @Test
     @DisplayName("Step 1j: Reopen request and review pipeline via HTTP")
     void reopenRequestAndReviewPipeline() throws Exception {
-        User reporter = createUser("STUDENT", true);
+        User reporter = createUser("USER", true);
         User staff = createUser("STAFF", true);
         User admin = createUser("ADMIN", true);
         Ticket ticket = createTicket(reporter);
@@ -428,7 +428,7 @@ public class TicketPhase3ApiIntegrationTest {
     @DisplayName("Step 1k: list tickets filters and validation")
     void listTicketsFiltersAndValidation() throws Exception {
         User admin = createUser("ADMIN", true);
-        User reporter = createUser("STUDENT", true);
+        User reporter = createUser("USER", true);
         Ticket ticket = createTicket(reporter);
 
         // Invalid pagination -> 400
@@ -464,7 +464,7 @@ public class TicketPhase3ApiIntegrationTest {
     @DisplayName("Step 1l: Admin mutations (priority, assignees, due-date) and validation")
     void adminMutationsAndValidation() throws Exception {
         User admin = createUser("ADMIN", true);
-        User reporter = createUser("STUDENT", true);
+        User reporter = createUser("USER", true);
         User staff = createUser("STAFF", true);
         Ticket ticket = createTicket(reporter);
 
@@ -517,7 +517,7 @@ public class TicketPhase3ApiIntegrationTest {
     @DisplayName("Step 1m: Role loss immediately reflects needsReassignment and allowedActions")
     void roleLossReflectsNeedsReassignment() throws Exception {
         User admin = createUser("ADMIN", true);
-        User reporter = createUser("STUDENT", true);
+        User reporter = createUser("USER", true);
         User staff = createUser("STAFF", true);
         Ticket ticket = createTicket(reporter);
 

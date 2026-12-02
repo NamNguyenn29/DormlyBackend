@@ -90,9 +90,9 @@ public class TicketLegacyActivationIntegrationTest {
             return roleRepository.save(r);
         });
 
-        studentRole = roleRepository.findByName("STUDENT").orElseGet(() -> {
+        studentRole = roleRepository.findByName("USER").orElseGet(() -> {
             Role r = new Role();
-            r.setName("STUDENT");
+            r.setName("USER");
             return roleRepository.save(r);
         });
 

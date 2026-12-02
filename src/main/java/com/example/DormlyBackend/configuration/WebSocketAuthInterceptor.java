@@ -2,6 +2,7 @@ package com.example.DormlyBackend.configuration;
 
 import com.example.DormlyBackend.exception.factory.ExceptionFactory;
 import com.example.DormlyBackend.service.JwtService;
+import com.example.DormlyBackend.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
@@ -22,6 +23,7 @@ import java.util.List;
 public class WebSocketAuthInterceptor implements ChannelInterceptor {
 
     private final JwtService jwtService;
+    private final UserRepository userRepository;
 
     @Override
     public Message<?> preSend(
@@ -78,11 +80,27 @@ public class WebSocketAuthInterceptor implements ChannelInterceptor {
             }
         }
 
+        if (StompCommand.SEND.equals(accessor.getCommand())) {
+            throw new IllegalArgumentException("Client messages to broker destinations are forbidden");
+        }
+
         if (StompCommand.SUBSCRIBE.equals(accessor.getCommand())) {
             String destination = accessor.getDestination();
             if (destination != null && (destination.startsWith("/topic/ticket") || destination.startsWith("/topic/tickets"))) {
                 log.warn("Rejected unauthorized subscription to ticket topic: {}", destination);
                 throw new IllegalArgumentException("Arbitrary subscription to ticket topics is forbidden");
+            }
+            if (accessor.getUser() == null || !("/topic/notifications".equals(destination)
+                    || "/user/queue/notifications".equals(destination))) {
+                throw new IllegalArgumentException("Subscription is forbidden");
+            }
+            boolean allowed = userRepository.findByEmailWithRolesAndPermissions(accessor.getUser().getName())
+                    .map(user -> user.getRoles().stream().anyMatch(role ->
+                            "USER".equalsIgnoreCase(role.getName()) || "ADMIN".equalsIgnoreCase(role.getName())
+                                    || "STAFF".equalsIgnoreCase(role.getName())))
+                    .orElse(false);
+            if (!allowed) {
+                throw new IllegalArgumentException("Subscription is forbidden");
             }
         }
 

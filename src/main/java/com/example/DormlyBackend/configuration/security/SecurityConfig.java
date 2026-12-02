@@ -7,6 +7,8 @@ import com.example.DormlyBackend.configuration.security.oauth2.OAuth2FailureHand
 import com.example.DormlyBackend.configuration.security.oauth2.OAuth2SuccessHandler;
 import com.example.DormlyBackend.configuration.security.oauth2.HttpCookieOAuth2AuthorizationRequestRepository;
 import org.springframework.context.annotation.Bean;
+import org.springframework.http.HttpMethod;
+import jakarta.servlet.DispatcherType;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.config.Customizer;
@@ -41,17 +43,6 @@ public class SecurityConfig {
         private final OAuth2FailureHandler failureHandler;
         private final HttpCookieOAuth2AuthorizationRequestRepository cookieAuthorizationRequestRepository;
 
-        private static final String[] PUBLIC_URLS = {
-                        "/api/v1/auth/**",
-                        "/v3/api-docs/**",
-                        "/swagger-ui/**",
-                        "/actuator/health",
-                        "/swagger-ui.html",
-                        "/api-docs/**",
-                        "/ws/**",
-                        "/api/request-code/**",
-                        "/login/oauth2/code/google/**"
-        };
 
         @Bean
         public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
@@ -73,8 +64,37 @@ public class SecurityConfig {
 
                                 // Phân quyền
                                 .authorizeHttpRequests(auth -> auth
-                                                .requestMatchers(PUBLIC_URLS).permitAll()
-                                                .anyRequest().authenticated())
+                                                .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+                                                .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html", "/api-docs/**", "/actuator/health", "/ws", "/ws/**", "/login/oauth2/code/google/**").permitAll()
+                                                .requestMatchers(HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/logout", "/api/v1/auth/forgot-password", "/api/v1/auth/oauth2/token", "/api/v1/auth/firebase", "/api/request-code/register-code", "/api/request-code/forgot-password-code").permitAll()
+                                                .requestMatchers("/api/roles", "/api/roles/*", "/api/permissions", "/api/permissions/*", "/api/audit-logs").hasRole("ADMIN")
+                                                .requestMatchers("/api/navigations/me").hasAnyRole("ADMIN", "STAFF", "USER", "MANAGER")
+                                                .requestMatchers("/api/navigations", "/api/navigations/*").hasRole("ADMIN")
+                                                .requestMatchers("/api/room-assignments", "/api/room-assignments/*", "/api/notifications", "/api/notifications/multi", "/api/notifications/logs", "/api/notifications/logs/*").hasAnyRole("ADMIN", "STAFF")
+                                                .requestMatchers(HttpMethod.GET, "/api/users/profile/student-profiles", "/api/users/me/documents/grouped-by-user-id", "/api/invoices", "/api/tickets/metrics/records").hasAnyRole("ADMIN", "STAFF")
+                                                .requestMatchers(HttpMethod.GET, "/api/users").hasRole("ADMIN")
+                                                .requestMatchers(HttpMethod.POST, "/api/users").hasRole("ADMIN")
+                                                .requestMatchers(HttpMethod.PATCH, "/api/users/toggle/*").hasRole("ADMIN")
+                                                .requestMatchers(HttpMethod.DELETE, "/api/users/*").hasRole("ADMIN")
+                                                .requestMatchers(HttpMethod.POST, "/api/building-nodes", "/api/node-types").hasRole("ADMIN")
+                                                .requestMatchers(HttpMethod.PUT, "/api/building-nodes/*", "/api/node-types/*").hasRole("ADMIN")
+                                                .requestMatchers(HttpMethod.DELETE, "/api/building-nodes/*", "/api/node-types/*").hasRole("ADMIN")
+                                                .requestMatchers(HttpMethod.PATCH, "/api/users/me/documents/*/status", "/api/transfer-request/*/status").hasAnyRole("ADMIN", "STAFF")
+                                                .requestMatchers(HttpMethod.DELETE, "/api/transfer-request/*").hasAnyRole("ADMIN", "STAFF")
+                                                .requestMatchers(HttpMethod.GET, "/api/users/*").hasAnyRole("ADMIN", "STAFF", "USER")
+                                                .requestMatchers(HttpMethod.GET, "/api/invoices/*", "/api/users/me/invoices").hasAnyRole("ADMIN", "STAFF", "USER")
+                                                .requestMatchers(HttpMethod.GET, "/api/users/me/tickets", "/api/users/me/tickets/*", "/api/users/me/tickets/*/history", "/api/users/me/tickets/*/reopen-requests", "/api/ticket-attachments/*").hasAnyRole("ADMIN", "STAFF", "USER")
+                                                .requestMatchers(HttpMethod.POST, "/api/users/me/tickets", "/api/users/me/tickets/*/comments", "/api/users/me/tickets/*/confirm", "/api/users/me/tickets/*/request-rework", "/api/users/me/tickets/*/reopen-requests").hasAnyRole("ADMIN", "STAFF", "USER")
+                                                .requestMatchers(HttpMethod.DELETE, "/api/ticket-attachments/*").hasAnyRole("ADMIN", "STAFF", "USER")
+                                                .requestMatchers(HttpMethod.GET, "/api/building-nodes", "/api/building-nodes/*", "/api/building-nodes/tree/*", "/api/node-types", "/api/node-types/*", "/api/announcements", "/api/announcements/*", "/api/users/me/current-room", "/api/users/me/room-history", "/api/users/me/documents", "/api/users/me/documents/user/*", "/api/users/me/documents/grouped-by-user-id", "/api/users/profile/student-profile", "/api/users/profile/student-profiles", "/api/transfer-request", "/api/transfer-request/*").hasAnyRole("ADMIN", "STAFF", "USER")
+                                                .requestMatchers(HttpMethod.POST, "/api/users/me/documents", "/api/transfer-request").hasAnyRole("ADMIN", "STAFF", "USER")
+                                                .requestMatchers(HttpMethod.PUT, "/api/users/*", "/api/users/*/update-password", "/api/users/profile/student-profile").hasAnyRole("ADMIN", "STAFF", "USER")
+                                                .requestMatchers(HttpMethod.GET, "/api/users/*", "/api/users/me/invoices", "/api/invoices/*", "/api/analytics/overview", "/api/analytics/residents", "/api/analytics/operations", "/api/tickets/metrics", "/api/tickets/metrics/records", "/api/tickets", "/api/tickets/board", "/api/tickets/*", "/api/tickets/*/history", "/api/tickets/*/reopen-requests", "/api/users/me/tickets", "/api/users/me/tickets/*", "/api/users/me/tickets/*/history", "/api/users/me/tickets/*/reopen-requests", "/api/ticket-attachments/*", "/uploads/user-documents/*", "/api/audit-logs", "/api/room-assignments", "/api/room-assignments/*", "/api/roles", "/api/roles/*", "/api/permissions", "/api/permissions/*", "/api/navigations", "/api/navigations/*", "/api/notifications/logs", "/api/notifications/logs/*", "/api/invoices").authenticated()
+                                                .requestMatchers(HttpMethod.POST, "/api/users", "/api/building-nodes", "/api/node-types", "/api/announcements", "/api/audit-logs", "/api/room-assignments", "/api/room-assignments/assign-manual", "/api/room-assignments/assign-auto", "/api/room-assignments/move-out", "/api/roles", "/api/permissions", "/api/navigations", "/api/notifications", "/api/notifications/multi", "/api/invoices", "/api/invoices/*/confirm-payment", "/api/users/me/tickets", "/api/users/me/tickets/*/comments", "/api/users/me/tickets/*/confirm", "/api/users/me/tickets/*/request-rework", "/api/users/me/tickets/*/reopen-requests", "/api/tickets/*/claim", "/api/tickets/*/resolve", "/api/tickets/*/comments", "/api/tickets/*/reopen-requests/*/review").authenticated()
+                                                .requestMatchers(HttpMethod.PUT, "/api/building-nodes/*", "/api/node-types/*", "/api/room-assignments/*", "/api/roles/*", "/api/permissions/*", "/api/navigations/*", "/api/tickets/*/assignees").authenticated()
+                                                .requestMatchers(HttpMethod.PATCH, "/api/users/toggle/*", "/api/users/me/documents/*/status", "/api/transfer-request/*/status", "/api/tickets/*/sla-deadlines", "/api/tickets/*/status", "/api/tickets/*/priority", "/api/tickets/*/due-date").authenticated()
+                                                .requestMatchers(HttpMethod.DELETE, "/api/users/*", "/api/building-nodes/*", "/api/node-types/*", "/api/announcements/*", "/api/room-assignments/*", "/api/roles/*", "/api/permissions/*", "/api/navigations/*", "/api/transfer-request/*", "/api/ticket-attachments/*").authenticated()
+                                                .anyRequest().denyAll())
                                 .oauth2Login(oauth2 -> oauth2
                                                 .authorizationEndpoint(authorization -> authorization
                                                                 .authorizationRequestRepository(

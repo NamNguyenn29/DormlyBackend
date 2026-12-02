@@ -71,15 +71,15 @@ public class TicketMetricsIntegrationTest {
             return roleRepository.save(r);
         });
 
-        Role studentRole = roleRepository.findByName("STUDENT").orElseGet(() -> {
+        Role studentRole = roleRepository.findByName("USER").orElseGet(() -> {
             Role r = new Role();
-            r.setName("STUDENT");
+            r.setName("USER");
             return roleRepository.save(r);
         });
 
         staff1 = createUser("staff1-" + UUID.randomUUID(), "STAFF", staffRole);
         staff2 = createUser("staff2-" + UUID.randomUUID(), "STAFF", staffRole);
-        reporter = createUser("student-" + UUID.randomUUID(), "STUDENT", studentRole);
+        reporter = createUser("student-" + UUID.randomUUID(), "USER", studentRole);
 
         baseTime = Instant.now().minus(Duration.ofDays(timeOffsetDays.addAndGet(50))).truncatedTo(ChronoUnit.MILLIS);
     }

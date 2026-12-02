@@ -104,7 +104,7 @@ class InvoicePaymentConfirmationIntegrationTest {
     @Test
     @DisplayName("Staff confirms a bank transfer and the evidence is stored")
     void staffConfirmsBankTransfer() throws Exception {
-        User student = fixtures.createUser("STUDENT");
+        User student = fixtures.createUser("USER");
         User staff = fixtures.createUser("STAFF");
         Invoice invoice = fixtures.createInvoice(student, InvoiceStatus.UNPAID);
 
@@ -127,7 +127,7 @@ class InvoicePaymentConfirmationIntegrationTest {
     @Test
     @DisplayName("Cash needs no reference and a blank one is stored as null")
     void staffConfirmsCashWithoutReference() throws Exception {
-        User student = fixtures.createUser("STUDENT");
+        User student = fixtures.createUser("USER");
         User staff = fixtures.createUser("STAFF");
         Invoice invoice = fixtures.createInvoice(student, InvoiceStatus.UNPAID);
 
@@ -142,7 +142,7 @@ class InvoicePaymentConfirmationIntegrationTest {
     @Test
     @DisplayName("An overdue invoice can be confirmed as paid")
     void overdueInvoiceCanBeConfirmed() throws Exception {
-        User student = fixtures.createUser("STUDENT");
+        User student = fixtures.createUser("USER");
         User admin = fixtures.createUser("ADMIN");
         Invoice invoice = fixtures.createInvoice(student, InvoiceStatus.OVERDUE);
 
@@ -154,7 +154,7 @@ class InvoicePaymentConfirmationIntegrationTest {
     @Test
     @DisplayName("A student cannot confirm payment, not even for their own invoice")
     void studentCannotConfirmOwnInvoice() throws Exception {
-        User student = fixtures.createUser("STUDENT");
+        User student = fixtures.createUser("USER");
         Invoice invoice = fixtures.createInvoice(student, InvoiceStatus.UNPAID);
 
         confirm(invoice.getId(), student, body(PaymentMethod.CASH, null)).andExpect(status().isForbidden());
@@ -167,7 +167,7 @@ class InvoicePaymentConfirmationIntegrationTest {
     @Test
     @DisplayName("Unauthenticated confirmation is rejected")
     void unauthenticatedIsRejected() throws Exception {
-        User student = fixtures.createUser("STUDENT");
+        User student = fixtures.createUser("USER");
         Invoice invoice = fixtures.createInvoice(student, InvoiceStatus.UNPAID);
 
         confirm(invoice.getId(), null, body(PaymentMethod.CASH, null)).andExpect(status().isUnauthorized());
@@ -178,7 +178,7 @@ class InvoicePaymentConfirmationIntegrationTest {
     @Test
     @DisplayName("A bank transfer without a reference is a validation error")
     void bankTransferWithoutReferenceIs400() throws Exception {
-        User student = fixtures.createUser("STUDENT");
+        User student = fixtures.createUser("USER");
         User staff = fixtures.createUser("STAFF");
         Invoice invoice = fixtures.createInvoice(student, InvoiceStatus.UNPAID);
 
@@ -190,7 +190,7 @@ class InvoicePaymentConfirmationIntegrationTest {
     @Test
     @DisplayName("A bank transfer with a whitespace-only reference is a validation error")
     void bankTransferWithWhitespaceReferenceIs400() throws Exception {
-        User student = fixtures.createUser("STUDENT");
+        User student = fixtures.createUser("USER");
         User staff = fixtures.createUser("STAFF");
         Invoice invoice = fixtures.createInvoice(student, InvoiceStatus.UNPAID);
 
@@ -202,7 +202,7 @@ class InvoicePaymentConfirmationIntegrationTest {
     @Test
     @DisplayName("A request without a payment method is a validation error")
     void missingMethodIs400() throws Exception {
-        User student = fixtures.createUser("STUDENT");
+        User student = fixtures.createUser("USER");
         User staff = fixtures.createUser("STAFF");
         Invoice invoice = fixtures.createInvoice(student, InvoiceStatus.UNPAID);
 
@@ -214,7 +214,7 @@ class InvoicePaymentConfirmationIntegrationTest {
     @Test
     @DisplayName("An unknown payment method value or an unreadable body is a 400, not a server error")
     void unreadableBodyIs400() throws Exception {
-        User student = fixtures.createUser("STUDENT");
+        User student = fixtures.createUser("USER");
         User staff = fixtures.createUser("STAFF");
         Invoice invoice = fixtures.createInvoice(student, InvoiceStatus.UNPAID);
 
@@ -227,7 +227,7 @@ class InvoicePaymentConfirmationIntegrationTest {
     @Test
     @DisplayName("A second confirmation is a conflict and keeps the first evidence")
     void secondConfirmationIs409AndKeepsOriginal() throws Exception {
-        User student = fixtures.createUser("STUDENT");
+        User student = fixtures.createUser("USER");
         User firstStaff = fixtures.createUser("STAFF");
         User secondStaff = fixtures.createUser("STAFF");
         Invoice invoice = fixtures.createInvoice(student, InvoiceStatus.UNPAID);
@@ -254,7 +254,7 @@ class InvoicePaymentConfirmationIntegrationTest {
     @Test
     @DisplayName("The old pay route no longer marks an invoice as paid")
     void legacyPayRouteIsGone() throws Exception {
-        User student = fixtures.createUser("STUDENT");
+        User student = fixtures.createUser("USER");
         Invoice invoice = fixtures.createInvoice(student, InvoiceStatus.UNPAID);
 
         mockMvc.perform(post("/api/invoices/{id}/pay", invoice.getId()).with(userAuth(student)))

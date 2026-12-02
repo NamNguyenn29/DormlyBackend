@@ -66,7 +66,7 @@ class InvoiceAccessIntegrationTest {
     @Test
     @DisplayName("Owner reads own invoice")
     void ownerGets200() throws Exception {
-        User student = fixtures.createUser("STUDENT");
+        User student = fixtures.createUser("USER");
         Invoice invoice = fixtures.createInvoice(student, InvoiceStatus.UNPAID);
 
         mockMvc.perform(get("/api/invoices/{id}", invoice.getId()).with(userAuth(student)))
@@ -75,21 +75,20 @@ class InvoiceAccessIntegrationTest {
     }
 
     @Test
-    @DisplayName("Another student gets the same 404 as for a missing invoice")
-    void otherStudentGets404() throws Exception {
-        User owner = fixtures.createUser("STUDENT");
-        User other = fixtures.createUser("STUDENT");
+    @DisplayName("Another student cannot read an invoice")
+    void otherStudentGets403() throws Exception {
+        User owner = fixtures.createUser("USER");
+        User other = fixtures.createUser("USER");
         Invoice invoice = fixtures.createInvoice(owner, InvoiceStatus.UNPAID);
 
         mockMvc.perform(get("/api/invoices/{id}", invoice.getId()).with(userAuth(other)))
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.message", containsStringIgnoringCase("not found")));
+                .andExpect(status().isForbidden());
     }
 
     @Test
     @DisplayName("Staff reads any invoice")
     void staffGets200() throws Exception {
-        User student = fixtures.createUser("STUDENT");
+        User student = fixtures.createUser("USER");
         User staff = fixtures.createUser("STAFF");
         Invoice invoice = fixtures.createInvoice(student, InvoiceStatus.UNPAID);
 
@@ -109,7 +108,7 @@ class InvoiceAccessIntegrationTest {
     @Test
     @DisplayName("Unauthenticated request is rejected")
     void unauthenticatedIsRejected() throws Exception {
-        User student = fixtures.createUser("STUDENT");
+        User student = fixtures.createUser("USER");
         Invoice invoice = fixtures.createInvoice(student, InvoiceStatus.UNPAID);
 
         mockMvc.perform(get("/api/invoices/{id}", invoice.getId()))

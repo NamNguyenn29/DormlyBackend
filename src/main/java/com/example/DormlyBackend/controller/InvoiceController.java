@@ -5,11 +5,11 @@ import com.example.DormlyBackend.dto.request.InvoiceRequestDto;
 import com.example.DormlyBackend.dto.response.ApiResponse;
 import com.example.DormlyBackend.dto.response.InvoiceResponseDto;
 import com.example.DormlyBackend.service.InvoiceService;
+import com.example.DormlyBackend.policy.InvoiceAccessPolicy;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
-import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 
@@ -21,6 +21,7 @@ import java.util.UUID;
 public class InvoiceController {
 
     private final InvoiceService invoiceService;
+    private final InvoiceAccessPolicy invoiceAccessPolicy;
 
     // Public / Shared endpoints for authenticated users
     @GetMapping("/api/invoices/{id}")
@@ -80,10 +81,7 @@ public class InvoiceController {
     }
 
     private boolean currentUserIsStaff() {
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        return auth.getAuthorities().stream()
-                .map(GrantedAuthority::getAuthority)
-                .anyMatch(authority -> authority.equals("ROLE_ADMIN") || authority.equals("ROLE_STAFF"));
+        return invoiceAccessPolicy.isOperator(SecurityContextHolder.getContext().getAuthentication());
     }
 
     private UUID currentUserId() {

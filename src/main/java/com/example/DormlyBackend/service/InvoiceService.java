@@ -97,20 +97,21 @@ public class InvoiceService {
     /**
      * Returns one invoice to a caller who is allowed to see it.
      *
-     * <p>A missing invoice and an invoice the caller may not see are reported identically
-     * ({@code RESOURCE_NOT_FOUND}) so invoice ids cannot be probed.
+     * <p>A missing invoice returns not found; access to another owner returns forbidden.
      *
      * @param id       invoice id
      * @param callerId id of the authenticated user
      * @param isStaff  true when the caller holds the ADMIN or STAFF role
      * @throws com.example.DormlyBackend.exception.model.ResourceNotFoundException when the invoice
-     *         does not exist or {@link InvoiceAccessPolicy#canView} rejects the caller
+     *         does not exist
      */
     @Transactional(readOnly = true)
     public InvoiceResponseDto getInvoiceById(UUID id, UUID callerId, boolean isStaff) {
         Invoice invoice = invoiceRepository.findById(id)
-                .filter(found -> invoiceAccessPolicy.canView(found, callerId, isStaff))
                 .orElseThrow(() -> ExceptionFactory.notFound(ErrorCode.RESOURCE_NOT_FOUND, "Invoice", id));
+        if (!invoiceAccessPolicy.canView(invoice, callerId, isStaff)) {
+            throw ExceptionFactory.forbidden();
+        }
         return mapToDto(invoice);
     }
 

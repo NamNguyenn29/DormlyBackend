@@ -44,6 +44,9 @@ public class TicketAssignmentIntegrationTest {
     private TicketLifecycleService lifecycleService;
 
     @Autowired
+    private TicketIdentityService identityService;
+
+    @Autowired
     private TicketRepository ticketRepository;
 
     @Autowired
@@ -188,5 +191,32 @@ public class TicketAssignmentIntegrationTest {
             lifecycleService.assign(inProgressTicketId, Set.of(), "Clearing assignees", adminCtx2);
         });
         assertEquals(ErrorCode.TICKET_ACTION_FORBIDDEN, clearEx.getErrorCode());
+    }
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void managerCannotBeAssignedOrActAsStaff() {
+        User reporter = createUser("USER", true);
+        User admin = createUser("ADMIN", true);
+        User manager = createUser("MANAGER", true);
+        assertFalse(identityService.loadActor(manager.getId()).staff());
+        CreateTicketRequest request = new CreateTicketRequest();
+        request.setTitle("Example"); request.setDescription("Example"); request.setCategory(TicketCategory.OTHER);
+        var created = meService.createTicket(reporter.getId(), request, null);
+        Ticket ticket = ticketRepository.findById(created.getId()).orElseThrow();
+        var context = new TicketCommandContext(admin.getId(), ticket.getVersion(), UUID.randomUUID().toString());
+        assertThrows(BusinessException.class, () -> lifecycleService.assign(ticket.getId(), Set.of(manager.getId()), "Example assignment note", context));
+    }
+    @Test
+    @Transactional
+    void existingManagerAssignmentIsPreservedButNotEffective() {
+        User reporter = createUser("USER", true);
+        User manager = createUser("MANAGER", true);
+        Ticket ticket = new Ticket(); ticket.setCode(UUID.randomUUID().toString().substring(0, 18)); ticket.setTitle("Example");
+        ticket.setDescription("Example"); ticket.setCategory(TicketCategory.OTHER); ticket.setPriority(TicketPriority.MEDIUM);
+        ticket.setStatus(TicketStatus.OPEN); ticket.setReporter(reporter); ticket.setAssignees(Set.of(manager));
+        ticket = ticketRepository.saveAndFlush(ticket);
+        var context = identityService.authorizationContext(ticket, java.time.Instant.now());
+        assertFalse(context.effectiveAssigneeIds().contains(manager.getId()));
+        assertTrue(ticketRepository.findDetailById(ticket.getId()).orElseThrow().getAssignees().stream().anyMatch(u -> u.getId().equals(manager.getId())));
     }
 }

@@ -54,7 +54,7 @@ public class InvoiceTestFixtures {
     /**
      * Persists an active user holding the given role, creating the role when it does not exist.
      *
-     * @param roleName role name such as {@code STUDENT}, {@code STAFF} or {@code ADMIN}
+     * @param roleName role name such as {@code USER}, {@code STAFF} or {@code ADMIN}
      */
     public User createUser(String roleName) {
         Role role = roleRepository.findByName(roleName).orElseGet(() -> {

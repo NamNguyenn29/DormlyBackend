@@ -7,11 +7,13 @@ import com.example.DormlyBackend.service.NavigationService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 import java.util.UUID;
 
+@PreAuthorize("hasRole('ADMIN')")
 @RestController
 @RequestMapping("/api/navigations")
 @RequiredArgsConstructor
@@ -65,6 +67,7 @@ public class NavigationController {
                 .build());
     }
 
+    @PreAuthorize("isAuthenticated()")
     @GetMapping("/me")
     public ResponseEntity<ApiResponse<List<NavigationResponseDto>>> me() {
         var result = navigationService.getMyNavigationsTree();

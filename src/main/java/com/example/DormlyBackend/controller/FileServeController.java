@@ -2,19 +2,17 @@ package com.example.DormlyBackend.controller;
 
 import com.example.DormlyBackend.configuration.security.UserPrincipal;
 import com.example.DormlyBackend.entity.information.UserDocument;
+import com.example.DormlyBackend.policy.InvoiceAccessPolicy;
+import org.springframework.security.access.prepost.PreAuthorize;
 import com.example.DormlyBackend.repository.UserDocumentRepository;
 import com.example.DormlyBackend.service.UserDocumentFileStorageService;
 import com.example.DormlyBackend.storage.FileStorageService;
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.Resource;
-import org.springframework.core.io.UrlResource;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -24,8 +22,6 @@ import org.springframework.web.server.ResponseStatusException;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
-import java.util.UUID;
 
 @RestController
 @RequiredArgsConstructor
@@ -33,7 +29,9 @@ public class FileServeController {
 
     private final UserDocumentRepository documentRepo;
     private final FileStorageService fileStorage;
+    private final InvoiceAccessPolicy accessPolicy;
 
+    @PreAuthorize("hasAnyRole('ADMIN','STAFF','USER')")
     @GetMapping("/uploads/user-documents/{filename}")
     public ResponseEntity<Resource> serveFile(
             @PathVariable String filename) throws IOException {
@@ -52,13 +50,9 @@ public class FileServeController {
         UserPrincipal userPrincipal = currentUserPrincipal();
 
         // 2. Owner or staff/admin check
-        boolean isOwner = doc.getUser().getId().equals(userPrincipal.getId());
-        boolean isStaffOrAdmin = userPrincipal.getAuthorities().stream().anyMatch(a -> {
-            String auth = a.getAuthority().toUpperCase();
-            return auth.contains("ADMIN") || auth.contains("MANAGER") || auth.contains("STAFF") || auth.contains("USERMANAGEMENT");
-        });
-
-        if (!isOwner && !isStaffOrAdmin) {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (!accessPolicy.canViewOwner(doc.getUser().getId(), userPrincipal.getId(),
+                accessPolicy.isOperator(authentication))) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
         }
 
