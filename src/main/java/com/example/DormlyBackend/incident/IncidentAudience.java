@@ -22,7 +22,7 @@ import static com.example.DormlyBackend.incident.IncidentStore.*;
 class IncidentAudience {
     private static final String CURRENT_STAY = "a.start_date <= :localNow AND (a.end_date IS NULL OR a.end_date > :localNow)";
     private static final String AFFECTED_RESIDENTS = """
-            SELECT a.user_id, b.name AS room_name
+            SELECT a.user_id, b.name AS room_name, 1 AS affected
             FROM room_assignments a JOIN building_nodes b ON b.id = a.room_node_id
             JOIN OPENJSON(:roomScope) WITH (node_id UNIQUEIDENTIFIER '$') scope ON scope.node_id = a.room_node_id
             WHERE
@@ -52,7 +52,7 @@ class IncidentAudience {
     List<Recipient> recipients(UUID incident, Set<UUID> scope, boolean includePrior, Instant now) {
         String sources = AFFECTED_RESIDENTS + """
                  UNION ALL
-                SELECT t.reporter_id, b.name FROM incident_ticket_links l
+                SELECT t.reporter_id, b.name, 0 FROM incident_ticket_links l
                 JOIN tickets t ON t.id = l.ticket_id
                 LEFT JOIN building_nodes b ON b.id = t.building_node_id
                 WHERE l.incident_id = :id AND l.unlinked_at IS NULL
@@ -60,7 +60,7 @@ class IncidentAudience {
         if (includePrior) {
             sources += """
                      UNION ALL
-                    SELECT n.user_id, n.room_name FROM incident_notices n WHERE n.incident_id = :id
+                    SELECT n.user_id, n.room_name, 0 FROM incident_notices n WHERE n.incident_id = :id
                     """;
         }
         return selectRecipients(sources, incident, scope, now);
@@ -86,10 +86,10 @@ class IncidentAudience {
     }
 
     private List<Recipient> selectRecipients(String sources, UUID id, Collection<UUID> scope, Instant now) {
-        return jdbc.query("SELECT u.id, MIN(a.room_name) AS room_name FROM (" + sources + ") a"
+        return jdbc.query("SELECT u.id, MIN(a.room_name) AS room_name, MAX(a.affected) AS affected FROM (" + sources + ") a"
                         + " JOIN users u ON u.id = a.user_id WHERE " + ELIGIBLE + " GROUP BY u.id",
                 params("id", id, "roomScope", store.encode(scope), "localNow", localTime(now)),
-                (rs, row) -> new Recipient(uuid(rs, "id"), rs.getString("room_name")));
+                (rs, row) -> new Recipient(uuid(rs, "id"), rs.getString("room_name"), rs.getBoolean("affected")));
     }
 
     private static LocalDateTime localTime(Instant now) {
@@ -97,5 +97,5 @@ class IncidentAudience {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    record Recipient(UUID userId, String roomName) {}
+    record Recipient(UUID userId, String roomName, boolean affected) {}
 }

@@ -2,772 +2,453 @@ package com.example.DormlyBackend.service.ticket;
 
 import com.example.DormlyBackend.dto.request.TicketMetricsQuery;
 import com.example.DormlyBackend.dto.response.TicketMetricRecordDto;
+import com.example.DormlyBackend.dto.response.TicketMetricRecordDto.TicketMetricRecordDtoBuilder;
 import com.example.DormlyBackend.dto.response.TicketMetricsResponseDto;
+import com.example.DormlyBackend.dto.response.TicketMetricsResponseDto.*;
+import com.example.DormlyBackend.entity.authentication.User;
 import com.example.DormlyBackend.entity.ticket.Ticket;
 import com.example.DormlyBackend.entity.ticket.TicketHistoryEvent;
 import com.example.DormlyBackend.entity.ticket.TicketProcessingCycle;
 import com.example.DormlyBackend.entity.ticket.TicketReopenRequest;
-import com.example.DormlyBackend.enums.TicketCycleOutcome;
-import com.example.DormlyBackend.enums.TicketDataOrigin;
-import com.example.DormlyBackend.enums.TicketMetric;
-import com.example.DormlyBackend.enums.TicketPriority;
-import com.example.DormlyBackend.enums.TicketReopenStatus;
-import com.example.DormlyBackend.enums.TicketStatus;
+import com.example.DormlyBackend.enums.*;
+import com.example.DormlyBackend.exception.code.ErrorCode;
+import com.example.DormlyBackend.exception.factory.ExceptionFactory;
+import com.example.DormlyBackend.policy.ticket.TicketSlaRule;
 import com.example.DormlyBackend.repository.TicketHistoryEventRepository;
 import com.example.DormlyBackend.repository.TicketProcessingCycleRepository;
 import com.example.DormlyBackend.repository.TicketReopenRequestRepository;
 import com.example.DormlyBackend.repository.TicketRepository;
+import com.example.DormlyBackend.repository.TicketSpecifications;
+import com.example.DormlyBackend.service.BuildingNodeService;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.*;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 @Service
 @RequiredArgsConstructor
-@Slf4j
+@Transactional(readOnly = true)
 public class TicketMetricsService {
 
     private final TicketRepository ticketRepository;
     private final TicketProcessingCycleRepository cycleRepository;
     private final TicketHistoryEventRepository historyRepository;
     private final TicketReopenRequestRepository reopenRequestRepository;
+    private final BuildingNodeService buildings;
+    private final ObjectMapper json;
     private final Clock clock;
 
-    @Transactional(readOnly = true)
     public TicketMetricsResponseDto metrics(TicketMetricsQuery query, Instant asOfParam) {
-        Instant asOf = asOfParam != null ? asOfParam : clock.instant();
-        TicketMetricsQuery effectiveQuery = normalizeQuery(query);
-
-        List<Ticket> candidateTickets = loadMatchingTickets(effectiveQuery);
-
+        Report report = report(query, asOfParam);
+        var response = report.rows(TicketMetric.FIRST_RESPONSE);
+        var sla = report.rows(TicketMetric.TICKET_SLA);
+        var rework = report.rows(TicketMetric.REWORK);
         return TicketMetricsResponseDto.builder()
-                .asOf(asOf)
+                .asOf(report.asOf())
                 .timezone("UTC")
-                .filter(effectiveQuery)
-                .firstResponse(computeFirstResponse(candidateTickets, effectiveQuery, asOf))
-                .firstResolution(computeFirstResolution(candidateTickets, effectiveQuery, asOf))
-                .latestResolution(computeLatestResolution(candidateTickets, effectiveQuery, asOf))
-                .responseSla(computeResponseSla(candidateTickets, effectiveQuery, asOf))
-                .resolutionSla(computeResolutionSla(candidateTickets, effectiveQuery, asOf))
-                .ticketSla(computeTicketSla(candidateTickets, effectiveQuery, asOf))
-                .rework(computeRework(candidateTickets, effectiveQuery, asOf))
-                .closedReopen(computeClosedReopen(candidateTickets, effectiveQuery, asOf))
-                .closure(computeClosure(candidateTickets, effectiveQuery, asOf))
-                .backlog(computeBacklog(candidateTickets, effectiveQuery, asOf))
+                .filter(report.query())
+                .firstResponse(duration(response, true))
+                .firstResolution(duration(report.rows(TicketMetric.FIRST_RESOLUTION), false))
+                .latestResolution(duration(report.rows(TicketMetric.LATEST_RESOLUTION), false))
+                .responseSla(sla(report.rows(TicketMetric.RESPONSE_SLA)))
+                .resolutionSla(sla(report.rows(TicketMetric.RESOLUTION_SLA)))
+                .ticketSla(TicketSlaMetricDto.builder()
+                        .eligibleTicketCount(included(sla))
+                        .breachedTicketCount(breached(sla))
+                        .breachRate(rate(breached(sla), included(sla)))
+                        .obligationCount(sla.stream().mapToLong(TicketMetricRecordDto::getObligationCount).sum())
+                        .breachedObligationCount(sla.stream().mapToLong(TicketMetricRecordDto::getBreachedObligationCount).sum())
+                        .build())
+                .rework(ReworkMetricDto.builder()
+                        .eligibleTicketCount(included(rework))
+                        .reworkTicketCount(breached(rework))
+                        .reworkRate(rate(breached(rework), included(rework)))
+                        .reworkEventCount(rework.stream().filter(TicketMetricRecordDto::isIncluded)
+                                .mapToLong(row -> row.getCalculatedValue().longValue()).sum())
+                        .build())
+                .closedReopen(reopen(report.rows(TicketMetric.CLOSED_REOPEN)))
+                .closure(closure(report.rows(TicketMetric.CLOSURE)))
+                .backlog(backlog(report.rows(TicketMetric.BACKLOG)))
                 .build();
     }
 
-    @Transactional(readOnly = true)
     public Page<TicketMetricRecordDto> records(TicketMetric metric, TicketMetricsQuery query, Instant asOfParam, Pageable pageable) {
-        Instant asOf = asOfParam != null ? asOfParam : clock.instant();
-        TicketMetricsQuery effectiveQuery = normalizeQuery(query);
-        List<Ticket> candidateTickets = loadMatchingTickets(effectiveQuery);
-
-        List<TicketMetricRecordDto> allRecords = generateRecords(metric, candidateTickets, effectiveQuery, asOf);
-
-        int start = (int) pageable.getOffset();
-        int end = Math.min((start + pageable.getPageSize()), allRecords.size());
-        List<TicketMetricRecordDto> pageContent = (start <= end) ? allRecords.subList(start, end) : List.of();
-
-        return new PageImpl<>(pageContent, pageable, allRecords.size());
+        var records = report(query, asOfParam).rows(metric);
+        int start = (int) Math.min(pageable.getOffset(), records.size());
+        int end = (int) Math.min((long) start + pageable.getPageSize(), records.size());
+        return new PageImpl<>(records.subList(start, end), pageable, records.size());
     }
 
-    private TicketMetricsQuery normalizeQuery(TicketMetricsQuery query) {
+    private Report report(TicketMetricsQuery query, Instant asOfParam) {
+        Instant asOf = asOfParam == null ? clock.instant() : asOfParam;
         if (query == null) {
             query = new TicketMetricsQuery();
         }
-        query.setDataOrigin(TicketDataOrigin.LIVE);
-        if (query.getCohort() == null || query.getCohort().isBlank()) {
-            query.setCohort("LIVE");
+        String cohort = query.getCohort() == null || query.getCohort().isBlank()
+                ? "LIVE" : query.getCohort().toUpperCase(Locale.ROOT);
+        TicketDataOrigin origin = switch (cohort) {
+            case "LIVE" -> TicketDataOrigin.LIVE;
+            case "DEMO" -> TicketDataOrigin.DEMO;
+            default -> throw ExceptionFactory.business(ErrorCode.INVALID_REQUEST, "'cohort' must be LIVE or DEMO");
+        };
+        query.setCohort(cohort);
+        query.setDataOrigin(origin);
+        if (query.isUnassigned() && query.getAssigneeId() != null) {
+            throw ExceptionFactory.business(ErrorCode.INVALID_REQUEST, "'assigneeId' and 'unassigned' are mutually exclusive");
         }
-        return query;
+
+        Set<UUID> scope = query.getBuildingNodeId() == null ? null : buildings.getSubtreeNodeIds(query.getBuildingNodeId());
+        Specification<Ticket> filters = TicketSpecifications.filter(null, query.getPriority(), query.getCategory(),
+                null, null, query.getAssigneeId(), false, null, null, scope, null, null, asOf, null);
+        boolean unassigned = query.isUnassigned();
+        filters = filters.and((root, ignored, builder) -> {
+            var dataOrigin = root.get("dataOrigin");
+            var originFilter = origin == TicketDataOrigin.DEMO ? builder.equal(dataOrigin, origin)
+                    : dataOrigin.in(TicketDataOrigin.LIVE, TicketDataOrigin.LEGACY_UNKNOWN);
+            return unassigned ? builder.and(originFilter, builder.isEmpty(root.get("assignees"))) : originFilter;
+        });
+        List<Ticket> tickets = ticketRepository.findAll(filters);
+        Map<UUID, List<TicketProcessingCycle>> cycles = new HashMap<>();
+        Map<UUID, List<TicketHistoryEvent>> events = new HashMap<>();
+        Map<UUID, List<TicketReopenRequest>> requests = new HashMap<>();
+        // SQL Server allows at most 2,100 parameters per statement.
+        for (int start = 0; start < tickets.size(); start += 500) {
+            List<UUID> ids = tickets.subList(start, Math.min(start + 500, tickets.size())).stream()
+                    .map(Ticket::getId).toList();
+            cycleRepository.findByTicketIdInOrderByCycleNoAsc(ids).forEach(cycle ->
+                    cycles.computeIfAbsent(cycle.getTicket().getId(), id -> new ArrayList<>()).add(cycle));
+            historyRepository.findByTicketIdInAndOccurredAtLessThanEqualOrderBySequenceAsc(ids, asOf).forEach(event ->
+                    events.computeIfAbsent(event.getTicket().getId(), id -> new ArrayList<>()).add(event));
+            reopenRequestRepository.findByTicketIdInAndRequestedAtLessThanEqual(ids, asOf).forEach(request ->
+                    requests.computeIfAbsent(request.getTicket().getId(), id -> new ArrayList<>()).add(request));
+        }
+        List<Facts> facts = tickets.stream().map(ticket -> facts(ticket, cycles.getOrDefault(ticket.getId(), List.of()),
+                        events.getOrDefault(ticket.getId(), List.of()), requests.getOrDefault(ticket.getId(), List.of()),
+                        asOf, asOfParam != null))
+                .sorted(Comparator.comparing((Facts fact) -> fact.ticket().getCode()).thenComparing(fact -> fact.ticket().getId()))
+                .toList();
+        return new Report(query, asOf, facts);
     }
 
-    private List<Ticket> loadMatchingTickets(TicketMetricsQuery query) {
-        List<Ticket> all = ticketRepository.findAll();
-        return all.stream()
-                .filter(t -> t.getPhase3EnabledAt() != null)
-                .filter(t -> t.getDataOrigin() == TicketDataOrigin.LIVE)
-                .filter(t -> query.getCategory() == null || t.getCategory() == query.getCategory())
-                .filter(t -> query.getPriority() == null || t.getPriority() == query.getPriority())
-                .filter(t -> query.getBuildingNodeId() == null || (t.getBuildingNode() != null && Objects.equals(t.getBuildingNode().getId(), query.getBuildingNodeId())))
-                .filter(t -> {
-                    if (query.getAssigneeId() == null) return true;
-                    if (t.getAssignees() == null) return false;
-                    return t.getAssignees().stream().anyMatch(a -> Objects.equals(a.getId(), query.getAssigneeId()));
+    private Facts facts(Ticket ticket, List<TicketProcessingCycle> cycles, List<TicketHistoryEvent> events,
+                        List<TicketReopenRequest> requests, Instant asOf, boolean historical) {
+        Instant created = events.stream().filter(event -> "CREATED".equals(event.getType()))
+                .map(TicketHistoryEvent::getOccurredAt).findFirst().orElse(null);
+        if (created == null) {
+            boolean imported = cycles.stream().anyMatch(TicketProcessingCycle::isLegacyImported)
+                    || events.stream().anyMatch(event -> "LEGACY_CLOSURE_IMPORTED".equals(event.getType()))
+                    || ticket.getResponseOutcome() == TicketResponseOutcome.LEGACY_UNKNOWN
+                    || ticket.getDataOrigin() == TicketDataOrigin.LEGACY_UNKNOWN;
+            created = imported || ticket.getPhase3EnabledAt() == null
+                    ? ticket.getAuditMetaData().getCreatedAt().atZone(ZoneId.systemDefault()).toInstant()
+                    : ticket.getPhase3EnabledAt();
+        }
+        TicketStatus status = ticket.getStatus();
+        if (historical) {
+            status = events.stream().filter(event -> event.getToStatus() != null
+                            && event.getToStatus() != event.getFromStatus()
+                            && !"LEGACY_CLOSURE_IMPORTED".equals(event.getType()))
+                    .max(Comparator.comparingLong(TicketHistoryEvent::getSequence))
+                    .map(TicketHistoryEvent::getToStatus).orElse(null);
+            var updated = ticket.getAuditMetaData().getUpdatedAt();
+            if (updated == null) updated = ticket.getAuditMetaData().getCreatedAt();
+            if (status == null && !updated.atZone(ZoneId.systemDefault()).toInstant().isAfter(asOf)) {
+                status = ticket.getStatus();
+            }
+        }
+        List<Closure> closures = events.stream().filter(event -> event.getToStatus() == TicketStatus.CLOSED)
+                .filter(event -> switch (event.getType()) {
+                    case "STUDENT_CONFIRMED", "AUTO_CLOSED", "ADMIN_CLOSED", "STATUS_CHANGED" -> true;
+                    default -> false;
                 })
-                .collect(Collectors.toList());
-    }
-
-    private Instant ticketCreatedAt(Ticket t) {
-        if (t.getPhase3EnabledAt() != null) {
-            return t.getPhase3EnabledAt();
-        }
-        if (t.getAuditMetaData() != null && t.getAuditMetaData().getCreatedAt() != null) {
-            return t.getAuditMetaData().getCreatedAt().toInstant(ZoneOffset.UTC);
-        }
-        return Instant.EPOCH;
-    }
-
-    private Instant ticketClosedAt(Ticket t) {
-        if (t.getClosedAt() != null) {
-            return t.getClosedAt().toInstant(ZoneOffset.UTC);
-        }
-        return null;
-    }
-
-    private boolean inDateRange(Instant time, Instant from, Instant to) {
-        if (time == null) return false;
-        if (from != null && time.isBefore(from)) return false;
-        if (to != null && !time.isBefore(to)) return false;
-        return true;
-    }
-
-    // --- 1. FIRST RESPONSE ---
-    private TicketMetricsResponseDto.DurationMetricDto computeFirstResponse(List<Ticket> tickets, TicketMetricsQuery query, Instant asOf) {
-        List<Double> values = new ArrayList<>();
-        long responded = 0;
-        long unresponded = 0;
-
-        for (Ticket t : tickets) {
-            Instant created = ticketCreatedAt(t);
-            if (!inDateRange(created, query.getFrom(), query.getTo())) continue;
-            if (t.getFirstResponseAt() != null) {
-                double min = Duration.between(created, t.getFirstResponseAt()).toMinutes();
-                values.add(min);
-                responded++;
-            } else {
-                unresponded++;
-            }
-        }
-
-        return TicketMetricsResponseDto.DurationMetricDto.builder()
-                .medianMinutes(calcMedian(values))
-                .sampleCount(values.size())
-                .respondedCount(responded)
-                .unrespondedCount(unresponded)
-                .build();
-    }
-
-    // --- 2. FIRST RESOLUTION ---
-    private TicketMetricsResponseDto.DurationMetricDto computeFirstResolution(List<Ticket> tickets, TicketMetricsQuery query, Instant asOf) {
-        List<Double> values = new ArrayList<>();
-
-        for (Ticket t : tickets) {
-            Instant created = ticketCreatedAt(t);
-            if (!inDateRange(created, query.getFrom(), query.getTo())) continue;
-            if (t.getFirstResolvedAt() != null) {
-                double min = Duration.between(created, t.getFirstResolvedAt()).toMinutes();
-                values.add(min);
-            }
-        }
-
-        return TicketMetricsResponseDto.DurationMetricDto.builder()
-                .medianMinutes(calcMedian(values))
-                .sampleCount(values.size())
-                .build();
-    }
-
-    // --- 3. LATEST RESOLUTION ---
-    private TicketMetricsResponseDto.DurationMetricDto computeLatestResolution(List<Ticket> tickets, TicketMetricsQuery query, Instant asOf) {
-        List<Double> values = new ArrayList<>();
-
-        for (Ticket t : tickets) {
-            Instant created = ticketCreatedAt(t);
-            if (!inDateRange(created, query.getFrom(), query.getTo())) continue;
-            if ((t.getStatus() == TicketStatus.RESOLVED || t.getStatus() == TicketStatus.CLOSED) && t.getLatestResolvedAt() != null) {
-                double min = Duration.between(created, t.getLatestResolvedAt()).toMinutes();
-                values.add(min);
-            }
-        }
-
-        return TicketMetricsResponseDto.DurationMetricDto.builder()
-                .medianMinutes(calcMedian(values))
-                .sampleCount(values.size())
-                .build();
-    }
-
-    // --- 4. RESPONSE SLA ---
-    private TicketMetricsResponseDto.SlaMetricDto computeResponseSla(List<Ticket> tickets, TicketMetricsQuery query, Instant asOf) {
-        long eligible = 0;
-        long breached = 0;
-        long excluded = 0;
-
-        for (Ticket t : tickets) {
-            Instant created = ticketCreatedAt(t);
-            if (!inDateRange(created, query.getFrom(), query.getTo())) continue;
-            Instant baselineDue = t.getBaselineResponseDueAt() != null ? t.getBaselineResponseDueAt() : t.getResponseDueAt();
-            Instant closed = ticketClosedAt(t);
-
-            if (baselineDue == null) {
-                excluded++;
-            } else if (t.getStatus() == TicketStatus.REJECTED && closed != null && !closed.isAfter(baselineDue) && t.getFirstResponseAt() == null) {
-                excluded++;
-            } else if (baselineDue.isAfter(asOf) && t.getFirstResponseAt() == null) {
-                excluded++;
-            } else {
-                eligible++;
-                boolean isBreach = (t.getFirstResponseAt() != null && t.getFirstResponseAt().isAfter(baselineDue))
-                        || (t.getFirstResponseAt() == null && asOf.isAfter(baselineDue));
-                if (isBreach) breached++;
-            }
-        }
-
-        Double rate = eligible > 0 ? (double) breached / eligible : null;
-        return TicketMetricsResponseDto.SlaMetricDto.builder()
-                .breachRate(rate)
-                .eligibleCount(eligible)
-                .breachedCount(breached)
-                .excludedCount(excluded)
-                .build();
-    }
-
-    // --- 5. RESOLUTION SLA ---
-    private TicketMetricsResponseDto.SlaMetricDto computeResolutionSla(List<Ticket> tickets, TicketMetricsQuery query, Instant asOf) {
-        long eligible = 0;
-        long breached = 0;
-        long excluded = 0;
-
-        Set<UUID> ticketIds = tickets.stream().map(Ticket::getId).collect(Collectors.toSet());
-        List<TicketProcessingCycle> cycles = cycleRepository.findAll().stream()
-                .filter(c -> ticketIds.contains(c.getTicket().getId()))
-                .filter(c -> inDateRange(c.getOpenedAt(), query.getFrom(), query.getTo()))
+                .map(event -> new Closure(event, closureId(event), closeReason(event)))
                 .toList();
+        Set<Instant> resolutions = new TreeSet<>();
+        cycles.stream().filter(cycle -> !cycle.isLegacyImported()).map(TicketProcessingCycle::getResolvedAt)
+                .filter(time -> observed(time, asOf)).forEach(resolutions::add);
+        Stream.of(ticket.getFirstResolvedAt(), ticket.getLatestResolvedAt())
+                .filter(time -> observed(time, asOf)).forEach(resolutions::add);
+        return new Facts(ticket, created, status, cycles, events, requests, closures,
+                observed(ticket.getFirstResponseAt(), asOf) ? ticket.getFirstResponseAt() : null,
+                resolutions.stream().findFirst().orElse(null), resolutions.stream().reduce((a, b) -> b).orElse(null));
+    }
 
-        for (TicketProcessingCycle c : cycles) {
-            Instant baselineDue = c.getBaselineResolutionDueAt() != null ? c.getBaselineResolutionDueAt() : c.getResolutionDueAt();
-
-            if (baselineDue == null || c.isLegacyImported()) {
-                excluded++;
-            } else if (c.getEndOutcome() == TicketCycleOutcome.REJECTED && c.getEndedAt() != null && !c.getEndedAt().isAfter(baselineDue)) {
-                excluded++;
-            } else if (baselineDue.isAfter(asOf) && c.getResolvedAt() == null && c.getEndedAt() == null) {
-                excluded++;
-            } else {
-                eligible++;
-                Instant endOrNow = c.getResolvedAt() != null ? c.getResolvedAt() : (c.getEndedAt() != null ? c.getEndedAt() : asOf);
-                if (endOrNow.isAfter(baselineDue)) {
-                    breached++;
+    private UUID closureId(TicketHistoryEvent event) {
+        if (event.getPayload() != null && !event.getPayload().isBlank()) {
+            try {
+                String id = json.readTree(event.getPayload()).path("closureEventId").asText();
+                if (!id.isBlank()) {
+                    return UUID.fromString(id);
                 }
+            } catch (JsonProcessingException | IllegalArgumentException ignored) {
+                // Older events may have no logical anchor in the payload.
             }
         }
+        return event.getId();
+    }
 
-        Double rate = eligible > 0 ? (double) breached / eligible : null;
-        return TicketMetricsResponseDto.SlaMetricDto.builder()
-                .breachRate(rate)
-                .eligibleCount(eligible)
-                .breachedCount(breached)
-                .excludedCount(excluded)
+    private static TicketCloseReason closeReason(TicketHistoryEvent event) {
+        String mode = "STATUS_CHANGED".equals(event.getType()) ? event.getNote() : event.getType();
+        if ("STUDENT_CONFIRMED".equals(mode)) return TicketCloseReason.STUDENT_CONFIRMED;
+        if ("AUTO_CLOSED".equals(mode)) return TicketCloseReason.AUTO_CLOSED;
+        if ("ADMIN_CLOSED".equals(mode)) return TicketCloseReason.ADMIN_CLOSED;
+        return TicketCloseReason.LEGACY_UNKNOWN;
+    }
+
+    private record Facts(Ticket ticket, Instant created, TicketStatus status, List<TicketProcessingCycle> cycles,
+                         List<TicketHistoryEvent> events, List<TicketReopenRequest> requests, List<Closure> closures,
+                         Instant response, Instant firstResolution, Instant latestResolution) {}
+    private record Closure(TicketHistoryEvent event, UUID id, TicketCloseReason reason) {}
+
+    private record Report(TicketMetricsQuery query, Instant asOf, List<Facts> facts) {
+        List<TicketMetricRecordDto> rows(TicketMetric metric) {
+            return facts.stream().flatMap(fact -> rows(metric, fact)).toList();
+        }
+
+        private Stream<TicketMetricRecordDto> rows(TicketMetric metric, Facts fact) {
+            return switch (metric) {
+                case RESOLUTION_SLA -> resolutionObligations(fact);
+                case CLOSURE, CLOSED_REOPEN -> fact.closures().stream()
+                        .filter(closure -> inRange(closure.event().getOccurredAt()))
+                        .map(closure -> closureRow(fact, closure, metric == TicketMetric.CLOSED_REOPEN));
+                default -> inRange(fact.created()) ? Stream.of(switch (metric) {
+                    case FIRST_RESPONSE -> durationRow(row(fact).respondedAt(fact.response()), fact.created(), fact.response(), "NO_RESPONSE");
+                    case FIRST_RESOLUTION -> durationRow(row(fact).resolvedAt(fact.firstResolution()), fact.created(), fact.firstResolution(), "UNRESOLVED");
+                    case LATEST_RESOLUTION -> durationRow(row(fact).resolvedAt(fact.latestResolution()), fact.created(), fact.latestResolution(), "UNRESOLVED");
+                    case RESPONSE_SLA -> responseObligation(fact);
+                    case TICKET_SLA -> ticketSlaRow(fact);
+                    case REWORK -> reworkRow(fact);
+                    case BACKLOG -> backlogRow(fact);
+                    default -> throw new IllegalArgumentException("Unexpected ticket metric " + metric);
+                }) : Stream.empty();
+            };
+        }
+
+        private boolean inRange(Instant time) {
+            return observed(time, asOf) && (query.getFrom() == null || !time.isBefore(query.getFrom()))
+                    && (query.getTo() == null || time.isBefore(query.getTo()));
+        }
+
+        private TicketMetricRecordDto responseObligation(Facts fact) {
+            Ticket ticket = fact.ticket();
+            Instant rejected = ticket.getResponseOutcome() == TicketResponseOutcome.EXCLUDED_AT_END
+                    ? ticket.getResponseEndedAt() : null;
+            if (rejected == null && ticket.getStatus() == TicketStatus.REJECTED && ticket.getClosedAt() != null) {
+                rejected = ticket.getClosedAt().toInstant(ZoneOffset.UTC);
+            }
+            return obligation(row(fact).respondedAt(fact.response()), ticket.getBaselineResponseDueAt(),
+                    fact.response(), rejected);
+        }
+
+        private Stream<TicketMetricRecordDto> resolutionObligations(Facts fact) {
+            return fact.cycles().stream().filter(cycle -> inRange(cycle.getOpenedAt()))
+                    .map(cycle -> {
+                        Instant resolved = observed(cycle.getResolvedAt(), asOf) ? cycle.getResolvedAt() : null;
+                        Instant rejected = cycle.getEndOutcome() == TicketCycleOutcome.REJECTED ? cycle.getEndedAt() : null;
+                        return obligation(row(fact).cycleId(cycle.getId()).openedAt(cycle.getOpenedAt()).resolvedAt(resolved),
+                                cycle.isLegacyImported() ? null : cycle.getBaselineResolutionDueAt(), resolved, rejected);
+                    });
+        }
+
+        private TicketMetricRecordDto obligation(TicketMetricRecordDtoBuilder row, Instant due, Instant completed, Instant rejected) {
+            if (!observed(rejected, asOf)) rejected = null;
+            String exclusion = null;
+            if (due == null) {
+                exclusion = "NO_BASELINE_DUE";
+            } else if (due.isAfter(asOf)) {
+                exclusion = "NOT_YET_DUE";
+            } else if (completed == null && rejected != null && !rejected.isAfter(due)) {
+                exclusion = "REJECTED_BEFORE_BASELINE";
+            }
+            Instant ended = completed != null ? completed : rejected;
+            return row.baselineDueAt(due).endedAt(ended).included(exclusion == null).exclusionReason(exclusion)
+                    .breached(exclusion == null && TicketSlaRule.isOverdue(due, ended, asOf)).build();
+        }
+
+        private TicketMetricRecordDto ticketSlaRow(Facts fact) {
+            var obligations = Stream.concat(Stream.of(responseObligation(fact)), resolutionObligations(fact)).toList();
+            long eligible = included(obligations);
+            long breached = breached(obligations);
+            return row(fact).included(eligible > 0).breached(breached > 0).obligationCount(eligible)
+                    .breachedObligationCount(breached).exclusionReason(eligible == 0 ? "NO_ELIGIBLE_OBLIGATIONS" : null).build();
+        }
+
+        private TicketMetricRecordDto reworkRow(Facts fact) {
+            Instant resolved = fact.firstResolution();
+            var row = row(fact).resolvedAt(resolved);
+            if (resolved == null) return row.exclusionReason("UNRESOLVED").build();
+            Instant end = TicketSlaRule.confirmationDeadline(resolved);
+            if (end.isAfter(asOf)) return row.exclusionReason("OBSERVATION_WINDOW_INCOMPLETE").build();
+            long count = fact.events().stream().filter(e -> "REWORK_REQUESTED".equals(e.getType()))
+                    .filter(e -> !e.getOccurredAt().isBefore(resolved) && !e.getOccurredAt().isAfter(end)).count();
+            return row.included(true).breached(count > 0).calculatedValue((double) count).build();
+        }
+
+        private TicketMetricRecordDto closureRow(Facts fact, Closure closure, boolean measureReopen) {
+            Instant closed = closure.event().getOccurredAt();
+            var row = row(fact).closedAt(closed).closureId(closure.id()).cycleId(closure.event().getCycleId())
+                    .closeReason(closure.reason());
+            if (closure.reason() == TicketCloseReason.ADMIN_CLOSED) row.closeNote(closure.event().getNote());
+            if (!measureReopen) return row.included(true).build();
+
+            var request = fact.requests().stream()
+                    .filter(r -> r.getClosureEventId().equals(closure.id()) || r.getClosureEventId().equals(closure.event().getId()))
+                    .filter(r -> !r.getRequestedAt().isBefore(closed) && TicketSlaRule.mayRequestReopen(closed, r.getRequestedAt()))
+                    .findFirst().orElse(null);
+            if (request != null) row.reopenRequestId(request.getId()).reopenStatus(reopenStatus(request));
+            if (closure.event().getFromStatus() != TicketStatus.RESOLVED || closure.reason() == TicketCloseReason.LEGACY_UNKNOWN) {
+                return row.exclusionReason("UNVERIFIED_RESOLVED_CLOSURE").build();
+            }
+            if (closed.plus(TicketSlaRule.REOPEN_WINDOW_DURATION).isAfter(asOf)) {
+                return row.exclusionReason("OBSERVATION_WINDOW_INCOMPLETE").build();
+            }
+            return row.included(true).breached(request != null).build();
+        }
+
+        private TicketReopenStatus reopenStatus(TicketReopenRequest request) {
+            return observed(request.getReviewedAt(), asOf) ? request.getStatus() : TicketReopenStatus.PENDING;
+        }
+
+        private TicketMetricRecordDto backlogRow(Facts fact) {
+            var row = row(fact).status(fact.status()).priority(fact.ticket().getPriority())
+                    .buildingNodeId(fact.ticket().getBuildingNode() == null ? null : fact.ticket().getBuildingNode().getId())
+                    .assigneeIds(fact.ticket().getAssignees().stream().map(User::getId).sorted().toList());
+            if (fact.status() == null) return row.exclusionReason("STATUS_NOT_KNOWN_AT_CUTOFF").build();
+            if (!fact.status().countsAsOpenWork()) {
+                if (fact.status() == TicketStatus.CLOSED && fact.requests().stream()
+                        .anyMatch(request -> reopenStatus(request) == TicketReopenStatus.PENDING)) {
+                    row.reopenStatus(TicketReopenStatus.PENDING);
+                }
+                return row.exclusionReason("NOT_IN_BACKLOG").build();
+            }
+            Duration age = Duration.between(fact.created(), asOf);
+            String bucket = age.toDays() < 1 ? "LT_1_DAY" : age.toDays() < 3 ? "DAYS_1_TO_3"
+                    : age.toDays() < 7 ? "DAYS_3_TO_7" : "DAYS_7_PLUS";
+            return row.included(true).ageBucket(bucket).calculatedValue(minutes(age)).build();
+        }
+    }
+
+    private static boolean observed(Instant time, Instant asOf) {
+        return time != null && !time.isAfter(asOf);
+    }
+
+    private static TicketMetricRecordDtoBuilder row(Facts fact) {
+        return TicketMetricRecordDto.builder().ticketId(fact.ticket().getId()).ticketCode(fact.ticket().getCode())
+                .createdAt(fact.created());
+    }
+
+    private static TicketMetricRecordDto durationRow(TicketMetricRecordDtoBuilder row, Instant start, Instant end, String missing) {
+        if (end == null) return row.exclusionReason(missing).build();
+        if (end.isBefore(start)) return row.exclusionReason("INCONSISTENT_TIMESTAMPS").build();
+        return row.included(true).calculatedValue(minutes(Duration.between(start, end))).build();
+    }
+
+    private static double minutes(Duration elapsed) {
+        return elapsed.toSeconds() / 60.0 + elapsed.getNano() / 60_000_000_000.0;
+    }
+
+    private static DurationMetricDto duration(List<TicketMetricRecordDto> rows, boolean response) {
+        double[] values = rows.stream().filter(TicketMetricRecordDto::isIncluded)
+                .mapToDouble(TicketMetricRecordDto::getCalculatedValue).sorted().toArray();
+        int middle = values.length / 2;
+        Double median = values.length == 0 ? null
+                : values.length % 2 == 1 ? values[middle] : (values[middle - 1] + values[middle]) / 2.0;
+        var dto = DurationMetricDto.builder().medianMinutes(median).sampleCount(values.length);
+        if (response) dto.respondedCount((long) values.length).unrespondedCount((long) rows.size() - values.length);
+        return dto.build();
+    }
+
+    private static long included(List<TicketMetricRecordDto> rows) {
+        return rows.stream().filter(TicketMetricRecordDto::isIncluded).count();
+    }
+
+    private static long breached(List<TicketMetricRecordDto> rows) {
+        return rows.stream().filter(TicketMetricRecordDto::isBreached).count();
+    }
+
+    private static Double rate(long numerator, long denominator) {
+        return denominator == 0 ? null : (double) numerator / denominator;
+    }
+
+    private static SlaMetricDto sla(List<TicketMetricRecordDto> rows) {
+        long eligible = included(rows);
+        long breached = breached(rows);
+        return SlaMetricDto.builder().eligibleCount(eligible).breachedCount(breached)
+                .excludedCount(rows.size() - eligible).breachRate(rate(breached, eligible)).build();
+    }
+
+    private static ReopenMetricDto reopen(List<TicketMetricRecordDto> rows) {
+        var eligible = rows.stream().filter(TicketMetricRecordDto::isIncluded).toList();
+        var requested = eligible.stream().filter(TicketMetricRecordDto::isBreached).toList();
+        var approved = requested.stream().filter(row -> row.getReopenStatus() == TicketReopenStatus.APPROVED).toList();
+        long eligibleTickets = distinctTickets(eligible);
+        long requestedTickets = distinctTickets(requested);
+        long approvedTickets = distinctTickets(approved);
+        return ReopenMetricDto.builder().eligibleClosureCount(eligible.size())
+                .reopenRequestCount(requested.size()).approvedCount(approved.size())
+                .pendingCount(requested.stream().filter(row -> row.getReopenStatus() == TicketReopenStatus.PENDING).count())
+                .rejectedCount(requested.stream().filter(row -> row.getReopenStatus() == TicketReopenStatus.REJECTED).count())
+                .distinctTicketCount(requestedTickets).eligibleTicketCount(eligibleTickets)
+                .requestedTicketCount(requestedTickets).approvedTicketCount(approvedTickets)
+                .reopenRate(rate(requestedTickets, eligibleTickets)).approvedReopenRate(rate(approvedTickets, eligibleTickets))
                 .build();
     }
 
-    // --- 6. TICKET SLA (OR Logic) ---
-    private TicketMetricsResponseDto.TicketSlaMetricDto computeTicketSla(List<Ticket> tickets, TicketMetricsQuery query, Instant asOf) {
-        long eligibleTickets = 0;
-        long breachedTickets = 0;
-        long totalObligations = 0;
-        long breachedObligations = 0;
+    private static long distinctTickets(List<TicketMetricRecordDto> rows) {
+        return rows.stream().map(TicketMetricRecordDto::getTicketId).distinct().count();
+    }
 
-        Map<UUID, List<TicketProcessingCycle>> cyclesByTicket = cycleRepository.findAll().stream()
-                .collect(Collectors.groupingBy(c -> c.getTicket().getId()));
-
-        for (Ticket t : tickets) {
-            Instant created = ticketCreatedAt(t);
-            if (!inDateRange(created, query.getFrom(), query.getTo())) continue;
-
-            boolean ticketEligible = false;
-            boolean ticketBreached = false;
-
-            Instant respBaseline = t.getBaselineResponseDueAt() != null ? t.getBaselineResponseDueAt() : t.getResponseDueAt();
-            Instant closed = ticketClosedAt(t);
-
-            if (respBaseline != null) {
-                boolean excluded = (t.getStatus() == TicketStatus.REJECTED && closed != null && !closed.isAfter(respBaseline) && t.getFirstResponseAt() == null)
-                        || (respBaseline.isAfter(asOf) && t.getFirstResponseAt() == null);
-                if (!excluded) {
-                    ticketEligible = true;
-                    totalObligations++;
-                    boolean respBreach = (t.getFirstResponseAt() != null && t.getFirstResponseAt().isAfter(respBaseline))
-                            || (t.getFirstResponseAt() == null && asOf.isAfter(respBaseline));
-                    if (respBreach) {
-                        ticketBreached = true;
-                        breachedObligations++;
-                    }
-                }
-            }
-
-            List<TicketProcessingCycle> cycles = cyclesByTicket.getOrDefault(t.getId(), List.of());
-            for (TicketProcessingCycle c : cycles) {
-                if (!inDateRange(c.getOpenedAt(), query.getFrom(), query.getTo())) continue;
-                Instant resBaseline = c.getBaselineResolutionDueAt() != null ? c.getBaselineResolutionDueAt() : c.getResolutionDueAt();
-                if (resBaseline == null || c.isLegacyImported()) continue;
-
-                boolean excluded = (c.getEndOutcome() == TicketCycleOutcome.REJECTED && c.getEndedAt() != null && !c.getEndedAt().isAfter(resBaseline))
-                        || (resBaseline.isAfter(asOf) && c.getResolvedAt() == null && c.getEndedAt() == null);
-                if (!excluded) {
-                    ticketEligible = true;
-                    totalObligations++;
-                    Instant endOrNow = c.getResolvedAt() != null ? c.getResolvedAt() : (c.getEndedAt() != null ? c.getEndedAt() : asOf);
-                    if (endOrNow.isAfter(resBaseline)) {
-                        ticketBreached = true;
-                        breachedObligations++;
-                    }
-                }
-            }
-
-            if (ticketEligible) {
-                eligibleTickets++;
-                if (ticketBreached) {
-                    breachedTickets++;
-                }
-            }
-        }
-
-        Double rate = eligibleTickets > 0 ? (double) breachedTickets / eligibleTickets : null;
-        return TicketMetricsResponseDto.TicketSlaMetricDto.builder()
-                .breachRate(rate)
-                .eligibleTicketCount(eligibleTickets)
-                .breachedTicketCount(breachedTickets)
-                .obligationCount(totalObligations)
-                .breachedObligationCount(breachedObligations)
+    private static ClosureMetricDto closure(List<TicketMetricRecordDto> rows) {
+        var modes = rows.stream().collect(Collectors.groupingBy(TicketMetricRecordDto::getCloseReason, Collectors.counting()));
+        return ClosureMetricDto.builder().totalClosures(rows.size()).distinctTicketCount(distinctTickets(rows))
+                .studentConfirmedCount(modes.getOrDefault(TicketCloseReason.STUDENT_CONFIRMED, 0L))
+                .autoClosedCount(modes.getOrDefault(TicketCloseReason.AUTO_CLOSED, 0L))
+                .adminClosedCount(modes.getOrDefault(TicketCloseReason.ADMIN_CLOSED, 0L))
+                .unknownCount(modes.getOrDefault(TicketCloseReason.LEGACY_UNKNOWN, 0L))
                 .build();
     }
 
-    // --- 7. REWORK ---
-    private TicketMetricsResponseDto.ReworkMetricDto computeRework(List<Ticket> tickets, TicketMetricsQuery query, Instant asOf) {
-        long eligible = 0;
-        long reworkTickets = 0;
-        long reworkEvents = 0;
-
-        Instant obsCutoff = asOf.minus(Duration.ofHours(72));
-
-        for (Ticket t : tickets) {
-            Instant created = ticketCreatedAt(t);
-            if (!inDateRange(created, query.getFrom(), query.getTo())) continue;
-            if (t.getFirstResolvedAt() == null) continue;
-
-            if (t.getFirstResolvedAt().isAfter(obsCutoff)) {
-                continue;
-            }
-
-            eligible++;
-
-            List<TicketHistoryEvent> events = historyRepository.findByTicketIdOrderBySequenceAsc(t.getId());
-            long reworks = events.stream().filter(e -> "REWORK_REQUESTED".equalsIgnoreCase(e.getType())).count();
-            if (reworks > 0) {
-                reworkTickets++;
-                reworkEvents += reworks;
-            }
+    private static BacklogMetricDto backlog(List<TicketMetricRecordDto> rows) {
+        var work = rows.stream().filter(TicketMetricRecordDto::isIncluded).toList();
+        Map<TicketPriority, Long> priorities = new EnumMap<>(TicketPriority.class);
+        for (TicketPriority priority : TicketPriority.values()) priorities.put(priority, 0L);
+        Map<String, Long> ages = new LinkedHashMap<>();
+        for (String age : List.of("LT_1_DAY", "DAYS_1_TO_3", "DAYS_3_TO_7", "DAYS_7_PLUS")) ages.put(age, 0L);
+        Map<UUID, Long> area = new HashMap<>();
+        Map<UUID, Long> assignee = new HashMap<>();
+        for (var row : work) {
+            priorities.merge(row.getPriority(), 1L, Long::sum);
+            ages.merge(row.getAgeBucket(), 1L, Long::sum);
+            area.merge(row.getBuildingNodeId(), 1L, Long::sum);
+            if (row.getAssigneeIds().isEmpty()) assignee.merge(null, 1L, Long::sum);
+            for (UUID id : row.getAssigneeIds()) assignee.merge(id, 1L, Long::sum);
         }
-
-        Double rate = eligible > 0 ? (double) reworkTickets / eligible : null;
-        return TicketMetricsResponseDto.ReworkMetricDto.builder()
-                .reworkRate(rate)
-                .eligibleTicketCount(eligible)
-                .reworkTicketCount(reworkTickets)
-                .reworkEventCount(reworkEvents)
+        return BacklogMetricDto.builder()
+                .openCount(work.stream().filter(row -> row.getStatus() == TicketStatus.OPEN).count())
+                .inProgressCount(work.stream().filter(row -> row.getStatus() == TicketStatus.IN_PROGRESS).count())
+                .byPriority(priorities).byAge(ages).byArea(groups(area)).byAssignee(groups(assignee))
+                .unassignedCount(assignee.getOrDefault(null, 0L))
+                .resolvedAwaitingConfirmationCount(rows.stream().filter(row -> row.getStatus() == TicketStatus.RESOLVED).count())
+                .closedAwaitingReviewCount(rows.stream().filter(row -> row.getReopenStatus() == TicketReopenStatus.PENDING).count())
                 .build();
     }
 
-    // --- 8. CLOSED REOPEN ---
-    private TicketMetricsResponseDto.ReopenMetricDto computeClosedReopen(List<Ticket> tickets, TicketMetricsQuery query, Instant asOf) {
-        long eligibleClosures = 0;
-        long reopenRequests = 0;
-        long pending = 0;
-        long approved = 0;
-        long rejected = 0;
-        Set<UUID> distinctTickets = new HashSet<>();
-
-        Instant obsCutoff = asOf.minus(Duration.ofHours(168));
-        Set<UUID> ticketIds = tickets.stream().map(Ticket::getId).collect(Collectors.toSet());
-
-        List<TicketHistoryEvent> closures = historyRepository.findAll().stream()
-                .filter(e -> ticketIds.contains(e.getTicket().getId()))
-                .filter(e -> "STATUS_CHANGED".equalsIgnoreCase(e.getType()) && tStatusEquals(e.getToStatus(), TicketStatus.CLOSED))
-                .filter(e -> !"LEGACY_CLOSURE_IMPORTED".equalsIgnoreCase(e.getType()))
-                .filter(e -> inDateRange(e.getOccurredAt(), query.getFrom(), query.getTo()))
-                .toList();
-
-        for (TicketHistoryEvent cl : closures) {
-            if (cl.getOccurredAt().isAfter(obsCutoff)) {
-                continue;
-            }
-            eligibleClosures++;
-
-            Optional<TicketReopenRequest> reqOpt = reopenRequestRepository.findByClosureEventId(cl.getId());
-            if (reqOpt.isPresent()) {
-                TicketReopenRequest req = reqOpt.get();
-                reopenRequests++;
-                distinctTickets.add(cl.getTicket().getId());
-                if (req.getStatus() == TicketReopenStatus.PENDING) pending++;
-                else if (req.getStatus() == TicketReopenStatus.APPROVED) approved++;
-                else if (req.getStatus() == TicketReopenStatus.REJECTED) rejected++;
-            }
-        }
-
-        Double rate = eligibleClosures > 0 ? (double) reopenRequests / eligibleClosures : null;
-        return TicketMetricsResponseDto.ReopenMetricDto.builder()
-                .reopenRate(rate)
-                .eligibleClosureCount(eligibleClosures)
-                .reopenRequestCount(reopenRequests)
-                .pendingCount(pending)
-                .approvedCount(approved)
-                .rejectedCount(rejected)
-                .distinctTicketCount(distinctTickets.size())
-                .build();
-    }
-
-    // --- 9. CLOSURE ---
-    private TicketMetricsResponseDto.ClosureMetricDto computeClosure(List<Ticket> tickets, TicketMetricsQuery query, Instant asOf) {
-        Set<UUID> ticketIds = tickets.stream().map(Ticket::getId).collect(Collectors.toSet());
-
-        List<TicketHistoryEvent> closures = historyRepository.findAll().stream()
-                .filter(e -> ticketIds.contains(e.getTicket().getId()))
-                .filter(e -> "STATUS_CHANGED".equalsIgnoreCase(e.getType()) && tStatusEquals(e.getToStatus(), TicketStatus.CLOSED))
-                .filter(e -> !"LEGACY_CLOSURE_IMPORTED".equalsIgnoreCase(e.getType()))
-                .filter(e -> inDateRange(e.getOccurredAt(), query.getFrom(), query.getTo()))
-                .toList();
-
-        long confirmed = 0;
-        long autoClosed = 0;
-        long adminClosed = 0;
-        Set<UUID> distinct = new HashSet<>();
-
-        for (TicketHistoryEvent cl : closures) {
-            distinct.add(cl.getTicket().getId());
-            String noteOrPayload = cl.getNote() != null ? cl.getNote() : cl.getPayload();
-            if (noteOrPayload != null && noteOrPayload.contains("STUDENT_CONFIRMED")) confirmed++;
-            else if (noteOrPayload != null && noteOrPayload.contains("AUTO_CLOSED")) autoClosed++;
-            else adminClosed++;
-        }
-
-        return TicketMetricsResponseDto.ClosureMetricDto.builder()
-                .totalClosures(closures.size())
-                .studentConfirmedCount(confirmed)
-                .autoClosedCount(autoClosed)
-                .adminClosedCount(adminClosed)
-                .distinctTicketCount(distinct.size())
-                .build();
-    }
-
-    // --- 10. BACKLOG ---
-    private TicketMetricsResponseDto.BacklogMetricDto computeBacklog(List<Ticket> tickets, TicketMetricsQuery query, Instant asOf) {
-        long open = 0;
-        long inProgress = 0;
-        long unassigned = 0;
-        Map<TicketPriority, Long> byPriority = new LinkedHashMap<>();
-        for (TicketPriority p : TicketPriority.values()) {
-            byPriority.put(p, 0L);
-        }
-
-        long resolvedAwaiting = 0;
-        long closedAwaiting = 0;
-
-        for (Ticket t : tickets) {
-            if (t.getStatus() == TicketStatus.OPEN) {
-                open++;
-                byPriority.put(t.getPriority(), byPriority.get(t.getPriority()) + 1);
-                if (t.getAssignees() == null || t.getAssignees().isEmpty()) unassigned++;
-            } else if (t.getStatus() == TicketStatus.IN_PROGRESS) {
-                inProgress++;
-                byPriority.put(t.getPriority(), byPriority.get(t.getPriority()) + 1);
-                if (t.getAssignees() == null || t.getAssignees().isEmpty()) unassigned++;
-            } else if (t.getStatus() == TicketStatus.RESOLVED) {
-                resolvedAwaiting++;
-            } else if (t.getStatus() == TicketStatus.CLOSED) {
-                boolean hasPendingReopen = !reopenRequestRepository.findByTicketIdAndStatus(t.getId(), TicketReopenStatus.PENDING).isEmpty();
-                if (hasPendingReopen) closedAwaiting++;
-            }
-        }
-
-        return TicketMetricsResponseDto.BacklogMetricDto.builder()
-                .openCount(open)
-                .inProgressCount(inProgress)
-                .unassignedCount(unassigned)
-                .byPriority(byPriority)
-                .resolvedAwaitingConfirmationCount(resolvedAwaiting)
-                .closedAwaitingReviewCount(closedAwaiting)
-                .build();
-    }
-
-    // --- RECORDS GENERATOR ---
-    private List<TicketMetricRecordDto> generateRecords(TicketMetric metric, List<Ticket> tickets, TicketMetricsQuery query, Instant asOf) {
-        List<TicketMetricRecordDto> list = new ArrayList<>();
-
-        switch (metric) {
-            case FIRST_RESPONSE -> {
-                for (Ticket t : tickets) {
-                    Instant created = ticketCreatedAt(t);
-                    if (!inDateRange(created, query.getFrom(), query.getTo())) continue;
-                    boolean hasResp = t.getFirstResponseAt() != null;
-                    Double val = hasResp ? (double) Duration.between(created, t.getFirstResponseAt()).toMinutes() : null;
-                    list.add(TicketMetricRecordDto.builder()
-                            .ticketId(t.getId())
-                            .ticketCode(t.getCode())
-                            .createdAt(created)
-                            .respondedAt(t.getFirstResponseAt())
-                            .calculatedValue(val)
-                            .included(hasResp)
-                            .exclusionReason(hasResp ? null : "UNRESPONDED")
-                            .build());
-                }
-            }
-            case FIRST_RESOLUTION -> {
-                for (Ticket t : tickets) {
-                    Instant created = ticketCreatedAt(t);
-                    if (!inDateRange(created, query.getFrom(), query.getTo())) continue;
-                    boolean hasRes = t.getFirstResolvedAt() != null;
-                    Double val = hasRes ? (double) Duration.between(created, t.getFirstResolvedAt()).toMinutes() : null;
-                    list.add(TicketMetricRecordDto.builder()
-                            .ticketId(t.getId())
-                            .ticketCode(t.getCode())
-                            .createdAt(created)
-                            .resolvedAt(t.getFirstResolvedAt())
-                            .calculatedValue(val)
-                            .included(hasRes)
-                            .exclusionReason(hasRes ? null : "UNRESOLVED")
-                            .build());
-                }
-            }
-            case LATEST_RESOLUTION -> {
-                for (Ticket t : tickets) {
-                    Instant created = ticketCreatedAt(t);
-                    if (!inDateRange(created, query.getFrom(), query.getTo())) continue;
-                    boolean valid = (t.getStatus() == TicketStatus.RESOLVED || t.getStatus() == TicketStatus.CLOSED) && t.getLatestResolvedAt() != null;
-                    Double val = valid ? (double) Duration.between(created, t.getLatestResolvedAt()).toMinutes() : null;
-                    list.add(TicketMetricRecordDto.builder()
-                            .ticketId(t.getId())
-                            .ticketCode(t.getCode())
-                            .createdAt(created)
-                            .resolvedAt(t.getLatestResolvedAt())
-                            .calculatedValue(val)
-                            .included(valid)
-                            .exclusionReason(valid ? null : "NOT_CURRENTLY_RESOLVED_OR_CLOSED")
-                            .build());
-                }
-            }
-            case RESPONSE_SLA -> {
-                for (Ticket t : tickets) {
-                    Instant created = ticketCreatedAt(t);
-                    if (!inDateRange(created, query.getFrom(), query.getTo())) continue;
-                    Instant baselineDue = t.getBaselineResponseDueAt() != null ? t.getBaselineResponseDueAt() : t.getResponseDueAt();
-                    Instant closed = ticketClosedAt(t);
-
-                    if (baselineDue == null) {
-                        list.add(TicketMetricRecordDto.builder().ticketId(t.getId()).ticketCode(t.getCode()).createdAt(created).included(false).exclusionReason("NO_BASELINE_DUE").build());
-                    } else if (t.getStatus() == TicketStatus.REJECTED && closed != null && !closed.isAfter(baselineDue) && t.getFirstResponseAt() == null) {
-                        list.add(TicketMetricRecordDto.builder().ticketId(t.getId()).ticketCode(t.getCode()).createdAt(created).baselineDueAt(baselineDue).included(false).exclusionReason("REJECTED_BEFORE_BASELINE").build());
-                    } else if (baselineDue.isAfter(asOf) && t.getFirstResponseAt() == null) {
-                        list.add(TicketMetricRecordDto.builder().ticketId(t.getId()).ticketCode(t.getCode()).createdAt(created).baselineDueAt(baselineDue).included(false).exclusionReason("NOT_YET_DUE").build());
-                    } else {
-                        boolean isBreach = (t.getFirstResponseAt() != null && t.getFirstResponseAt().isAfter(baselineDue))
-                                || (t.getFirstResponseAt() == null && asOf.isAfter(baselineDue));
-                        list.add(TicketMetricRecordDto.builder()
-                                .ticketId(t.getId())
-                                .ticketCode(t.getCode())
-                                .createdAt(created)
-                                .baselineDueAt(baselineDue)
-                                .respondedAt(t.getFirstResponseAt())
-                                .included(true)
-                                .breached(isBreach)
-                                .build());
-                    }
-                }
-            }
-            case RESOLUTION_SLA -> {
-                Set<UUID> ticketIds = tickets.stream().map(Ticket::getId).collect(Collectors.toSet());
-                List<TicketProcessingCycle> cycles = cycleRepository.findAll().stream()
-                        .filter(c -> ticketIds.contains(c.getTicket().getId()))
-                        .filter(c -> inDateRange(c.getOpenedAt(), query.getFrom(), query.getTo()))
-                        .toList();
-
-                for (TicketProcessingCycle c : cycles) {
-                    Instant baselineDue = c.getBaselineResolutionDueAt() != null ? c.getBaselineResolutionDueAt() : c.getResolutionDueAt();
-                    if (baselineDue == null || c.isLegacyImported()) {
-                        list.add(TicketMetricRecordDto.builder().ticketId(c.getTicket().getId()).ticketCode(c.getTicket().getCode()).cycleId(c.getId()).openedAt(c.getOpenedAt()).included(false).exclusionReason("NO_BASELINE_DUE").build());
-                    } else if (c.getEndOutcome() == TicketCycleOutcome.REJECTED && c.getEndedAt() != null && !c.getEndedAt().isAfter(baselineDue)) {
-                        list.add(TicketMetricRecordDto.builder().ticketId(c.getTicket().getId()).ticketCode(c.getTicket().getCode()).cycleId(c.getId()).openedAt(c.getOpenedAt()).baselineDueAt(baselineDue).included(false).exclusionReason("REJECTED_BEFORE_BASELINE").build());
-                    } else if (baselineDue.isAfter(asOf) && c.getResolvedAt() == null && c.getEndedAt() == null) {
-                        list.add(TicketMetricRecordDto.builder().ticketId(c.getTicket().getId()).ticketCode(c.getTicket().getCode()).cycleId(c.getId()).openedAt(c.getOpenedAt()).baselineDueAt(baselineDue).included(false).exclusionReason("NOT_YET_DUE").build());
-                    } else {
-                        Instant endOrNow = c.getResolvedAt() != null ? c.getResolvedAt() : (c.getEndedAt() != null ? c.getEndedAt() : asOf);
-                        boolean isBreach = endOrNow.isAfter(baselineDue);
-                        list.add(TicketMetricRecordDto.builder()
-                                .ticketId(c.getTicket().getId())
-                                .ticketCode(c.getTicket().getCode())
-                                .cycleId(c.getId())
-                                .openedAt(c.getOpenedAt())
-                                .baselineDueAt(baselineDue)
-                                .resolvedAt(c.getResolvedAt())
-                                .included(true)
-                                .breached(isBreach)
-                                .build());
-                    }
-                }
-            }
-            case TICKET_SLA -> {
-                Map<UUID, List<TicketProcessingCycle>> cyclesByTicket = cycleRepository.findAll().stream()
-                        .collect(Collectors.groupingBy(c -> c.getTicket().getId()));
-
-                for (Ticket t : tickets) {
-                    Instant created = ticketCreatedAt(t);
-                    if (!inDateRange(created, query.getFrom(), query.getTo())) continue;
-
-                    boolean ticketEligible = false;
-                    boolean ticketBreached = false;
-
-                    Instant respBaseline = t.getBaselineResponseDueAt() != null ? t.getBaselineResponseDueAt() : t.getResponseDueAt();
-                    Instant closed = ticketClosedAt(t);
-
-                    if (respBaseline != null) {
-                        boolean excluded = (t.getStatus() == TicketStatus.REJECTED && closed != null && !closed.isAfter(respBaseline) && t.getFirstResponseAt() == null)
-                        || (respBaseline.isAfter(asOf) && t.getFirstResponseAt() == null);
-                        if (!excluded) {
-                            ticketEligible = true;
-                            if ((t.getFirstResponseAt() != null && t.getFirstResponseAt().isAfter(respBaseline))
-                                    || (t.getFirstResponseAt() == null && asOf.isAfter(respBaseline))) {
-                                ticketBreached = true;
-                            }
-                        }
-                    }
-
-                    List<TicketProcessingCycle> cycles = cyclesByTicket.getOrDefault(t.getId(), List.of());
-                    for (TicketProcessingCycle c : cycles) {
-                        if (!inDateRange(c.getOpenedAt(), query.getFrom(), query.getTo())) continue;
-                        Instant resBaseline = c.getBaselineResolutionDueAt() != null ? c.getBaselineResolutionDueAt() : c.getResolutionDueAt();
-                        if (resBaseline == null || c.isLegacyImported()) continue;
-
-                        boolean excluded = (c.getEndOutcome() == TicketCycleOutcome.REJECTED && c.getEndedAt() != null && !c.getEndedAt().isAfter(resBaseline))
-                                || (resBaseline.isAfter(asOf) && c.getResolvedAt() == null && c.getEndedAt() == null);
-                        if (!excluded) {
-                            ticketEligible = true;
-                            Instant endOrNow = c.getResolvedAt() != null ? c.getResolvedAt() : (c.getEndedAt() != null ? c.getEndedAt() : asOf);
-                            if (endOrNow.isAfter(resBaseline)) {
-                                ticketBreached = true;
-                            }
-                        }
-                    }
-
-                    list.add(TicketMetricRecordDto.builder()
-                            .ticketId(t.getId())
-                            .ticketCode(t.getCode())
-                            .createdAt(created)
-                            .included(ticketEligible)
-                            .breached(ticketBreached)
-                            .exclusionReason(ticketEligible ? null : "NO_ELIGIBLE_OBLIGATIONS")
-                            .build());
-                }
-            }
-            case REWORK -> {
-                Instant obsCutoff = asOf.minus(Duration.ofHours(72));
-                for (Ticket t : tickets) {
-                    Instant created = ticketCreatedAt(t);
-                    if (!inDateRange(created, query.getFrom(), query.getTo())) continue;
-                    if (t.getFirstResolvedAt() == null) {
-                        list.add(TicketMetricRecordDto.builder().ticketId(t.getId()).ticketCode(t.getCode()).createdAt(created).included(false).exclusionReason("UNRESOLVED").build());
-                    } else if (t.getFirstResolvedAt().isAfter(obsCutoff)) {
-                        list.add(TicketMetricRecordDto.builder().ticketId(t.getId()).ticketCode(t.getCode()).createdAt(created).resolvedAt(t.getFirstResolvedAt()).included(false).exclusionReason("OBSERVATION_WINDOW_INCOMPLETE").build());
-                    } else {
-                        List<TicketHistoryEvent> events = historyRepository.findByTicketIdOrderBySequenceAsc(t.getId());
-                        long reworks = events.stream().filter(e -> "REWORK_REQUESTED".equalsIgnoreCase(e.getType())).count();
-                        list.add(TicketMetricRecordDto.builder()
-                                .ticketId(t.getId())
-                                .ticketCode(t.getCode())
-                                .createdAt(created)
-                                .resolvedAt(t.getFirstResolvedAt())
-                                .calculatedValue((double) reworks)
-                                .included(true)
-                                .breached(reworks > 0)
-                                .build());
-                    }
-                }
-            }
-            case CLOSED_REOPEN -> {
-                Instant obsCutoff = asOf.minus(Duration.ofHours(168));
-                Set<UUID> ticketIds = tickets.stream().map(Ticket::getId).collect(Collectors.toSet());
-
-                List<TicketHistoryEvent> closures = historyRepository.findAll().stream()
-                        .filter(e -> ticketIds.contains(e.getTicket().getId()))
-                        .filter(e -> "STATUS_CHANGED".equalsIgnoreCase(e.getType()) && tStatusEquals(e.getToStatus(), TicketStatus.CLOSED))
-                        .filter(e -> !"LEGACY_CLOSURE_IMPORTED".equalsIgnoreCase(e.getType()))
-                        .filter(e -> inDateRange(e.getOccurredAt(), query.getFrom(), query.getTo()))
-                        .toList();
-
-                for (TicketHistoryEvent cl : closures) {
-                    if (cl.getOccurredAt().isAfter(obsCutoff)) {
-                        list.add(TicketMetricRecordDto.builder().ticketId(cl.getTicket().getId()).ticketCode(cl.getTicket().getCode()).closureId(cl.getId()).closedAt(cl.getOccurredAt()).included(false).exclusionReason("OBSERVATION_WINDOW_INCOMPLETE").build());
-                    } else {
-                        Optional<TicketReopenRequest> reqOpt = reopenRequestRepository.findByClosureEventId(cl.getId());
-                        list.add(TicketMetricRecordDto.builder()
-                                .ticketId(cl.getTicket().getId())
-                                .ticketCode(cl.getTicket().getCode())
-                                .closureId(cl.getId())
-                                .closedAt(cl.getOccurredAt())
-                                .included(true)
-                                .breached(reqOpt.isPresent())
-                                .build());
-                    }
-                }
-            }
-            case CLOSURE -> {
-                Set<UUID> ticketIds = tickets.stream().map(Ticket::getId).collect(Collectors.toSet());
-                List<TicketHistoryEvent> closures = historyRepository.findAll().stream()
-                        .filter(e -> ticketIds.contains(e.getTicket().getId()))
-                        .filter(e -> "STATUS_CHANGED".equalsIgnoreCase(e.getType()) && tStatusEquals(e.getToStatus(), TicketStatus.CLOSED))
-                        .filter(e -> !"LEGACY_CLOSURE_IMPORTED".equalsIgnoreCase(e.getType()))
-                        .filter(e -> inDateRange(e.getOccurredAt(), query.getFrom(), query.getTo()))
-                        .toList();
-
-                for (TicketHistoryEvent cl : closures) {
-                    list.add(TicketMetricRecordDto.builder()
-                            .ticketId(cl.getTicket().getId())
-                            .ticketCode(cl.getTicket().getCode())
-                            .closureId(cl.getId())
-                            .closedAt(cl.getOccurredAt())
-                            .included(true)
-                            .build());
-                }
-            }
-            case BACKLOG -> {
-                for (Ticket t : tickets) {
-                    Instant created = ticketCreatedAt(t);
-                    boolean inBacklog = t.getStatus() == TicketStatus.OPEN || t.getStatus() == TicketStatus.IN_PROGRESS;
-                    list.add(TicketMetricRecordDto.builder()
-                            .ticketId(t.getId())
-                            .ticketCode(t.getCode())
-                            .createdAt(created)
-                            .included(inBacklog)
-                            .exclusionReason(inBacklog ? null : "NOT_IN_BACKLOG")
-                            .build());
-                }
-            }
-        }
-
-        return list;
-    }
-
-    private Double calcMedian(List<Double> list) {
-        if (list == null || list.isEmpty()) return null;
-        Collections.sort(list);
-        int n = list.size();
-        if (n % 2 == 1) {
-            return list.get(n / 2);
-        } else {
-            return (list.get(n / 2 - 1) + list.get(n / 2)) / 2.0;
-        }
-    }
-
-    private boolean tStatusEquals(TicketStatus status, TicketStatus target) {
-        return status == target;
+    private static List<BacklogGroup> groups(Map<UUID, Long> counts) {
+        return counts.entrySet().stream().sorted(Map.Entry.comparingByKey(Comparator.nullsFirst(Comparator.naturalOrder())))
+                .map(entry -> new BacklogGroup(entry.getKey(), entry.getValue())).toList();
     }
 }

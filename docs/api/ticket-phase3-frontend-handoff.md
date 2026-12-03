@@ -221,8 +221,7 @@ Mọi bản tóm tắt ticket (danh sách của sinh viên, danh sách nhân vi�
   - If rejected: Ticket remains `CLOSED`, `reopenRequest.status` becomes `REJECTED`, and the reason is recorded.
 
 #### 3. Xem báo cáo chỉ số (`GET /api/tickets/metrics`)
-- **Query Params:** `metric`, `from`, `to`, `category`, `priority`, `cycleType`
-- Supported metrics: `FIRST_RESPONSE_TIME`, `RESOLUTION_TIME`, `REOPEN_RATE`, `REWORK_RATE`, `BREACH_RATE`, `AUTO_CLOSE_RATE`.
+Gọi `GET /api/tickets/metrics` để lấy các chỉ số tổng hợp và `GET /api/tickets/metrics/records?metric=…` để đối chiếu bản ghi. Xem tham số, quyền truy cập và cách xử lý dữ liệu trống trong [hợp đồng KPI Phase 3](phase3-kpis.md).
 
 ---
 

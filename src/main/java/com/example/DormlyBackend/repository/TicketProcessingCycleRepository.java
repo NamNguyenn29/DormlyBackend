@@ -19,5 +19,7 @@ public interface TicketProcessingCycleRepository extends JpaRepository<TicketPro
 
     List<TicketProcessingCycle> findByTicketIdOrderByCycleNoDesc(UUID ticketId);
 
+    List<TicketProcessingCycle> findByTicketIdInOrderByCycleNoAsc(List<UUID> ids);
+
     Page<TicketProcessingCycle> findByTicketId(UUID ticketId, Pageable pageable);
 }

@@ -200,7 +200,9 @@ class IncidentService {
                 ? audience.recipients(i.id(), tree.subtree(areas.stream().map(Area::nodeId).toList()),
                     kind.includesPreviousRecipients(), now)
                 : List.<IncidentAudience.Recipient>of();
-        store.addUpdate(i, updateId, kind, visibility, message, from, to, areas, actor, now, recipients.size());
+        Integer affectedResidents = visibility == Visibility.PUBLIC
+                ? (int) recipients.stream().filter(IncidentAudience.Recipient::affected).count() : null;
+        store.addUpdate(i, updateId, kind, visibility, message, from, to, areas, actor, now, recipients.size(), affectedResidents);
         audience.deliver(i.id(), updateId, recipients, now);
     }
 

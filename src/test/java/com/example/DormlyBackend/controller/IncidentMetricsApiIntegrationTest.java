@@ -33,13 +33,18 @@ class IncidentMetricsApiIntegrationTest extends IncidentApiTestSupport {
         assertEquals(2, aggregate.path("incidentCount").asInt());
         assertEquals(1, aggregate.path("cancelledCount").asInt());
         assertEquals(600, aggregate.path("firstNotice").path("medianSeconds").asInt());
+        assertEquals(0, aggregate.path("createdToFirstNotice").path("medianSeconds").asInt(-1));
         assertEquals(1, aggregate.path("firstNotice").path("sampleCount").asInt());
         assertEquals(660, aggregate.path("restore").path("medianSeconds").asInt());
         assertTrue(aggregate.path("firstTicketToNotice").get("medianSeconds").isNull());
         assertEquals(1, aggregate.path("updatePromises").path("met").asInt());
         assertEquals(1, aggregate.path("updatePromises").path("missed").asInt());
         assertEquals(0.5, aggregate.path("updatePromises").path("rate").asDouble());
+        assertEquals(2, aggregate.path("updatePromises").path("eligibleCount").asInt());
         assertEquals(2, aggregate.path("notifiedResidentCount").asInt());
+        assertEquals(2, aggregate.path("affectedResidentCount").asInt());
+        assertEquals(1, aggregate.path("affectedResidentSampleCount").asInt());
+        assertEquals(0, aggregate.path("readResidentCount").asInt(-1));
         assertEquals(6, aggregate.path("notices").get(0).path("count").asInt());
         assertEquals(403, fetch(w.manager(), "/api/incidents/metrics/records" + query).status());
         assertEquals(403, fetch(w.residentA301(), "/api/incidents/metrics" + query).status());

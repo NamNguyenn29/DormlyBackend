@@ -22,6 +22,7 @@ public class TicketMetricsQuery {
     private TicketPriority priority;
     private UUID buildingNodeId;
     private UUID assigneeId;
+    private boolean unassigned;
     @Builder.Default
     private String cohort = "LIVE";
     @Builder.Default
