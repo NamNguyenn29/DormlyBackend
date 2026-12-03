@@ -120,16 +120,16 @@ class IncidentStore {
     }
 
     void addUpdate(Incident i, UUID updateId, Kind kind, Visibility visibility, String message, Status from, Status to,
-                   List<Area> areas, UUID actor, Instant now, int recipients) {
+                   List<Area> areas, UUID actor, Instant now, int recipients, Integer affectedResidents) {
         jdbc.update("""
                 INSERT INTO incident_updates(id, incident_id, sequence, kind, visibility, message, from_status, to_status,
                     status_snapshot, title_snapshot, next_update_due_at, estimated_restore_at, workaround, area_snapshot,
-                    actor_id, occurred_at, recipient_count)
+                    actor_id, occurred_at, recipient_count, affected_resident_count)
                 VALUES (:update, :id, :version, :kind, :visibility, :message, :fromStatus, :toStatus,
-                    :status, :title, :due, :estimate, :workaround, :areas, :actor, :now, :recipients)
+                    :status, :title, :due, :estimate, :workaround, :areas, :actor, :now, :recipients, :affectedResidents)
                 """, incidentParams(i).addValues(params("update", updateId, "kind", kind, "visibility", visibility,
                 "message", message, "fromStatus", from, "toStatus", to, "areas", encode(areas), "actor", actor,
-                "now", now, "recipients", recipients).getValues())
+                "now", now, "recipients", recipients, "affectedResidents", affectedResidents).getValues())
                 .addValue("now", utc(now)));
     }
 

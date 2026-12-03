@@ -90,6 +90,10 @@ Clean up the test container after it exits:
 docker compose --profile test down
 ```
 
+## Phase 3 operational metrics
+
+For the operational dashboard APIs and the opt-in capstone dataset, see [Phase 3 KPIs](docs/api/phase3-kpis.md) and the [demo runbook](docs/demo/phase3-kpi.md).
+
 ## Build the backend image
 
 The Dockerfile builds a jar with tests skipped. Run the Compose test command above when you want full tests against container dependencies.

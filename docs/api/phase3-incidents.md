@@ -57,14 +57,7 @@ Publications are delivered to active User-role residents based on the current as
 
 ## Metrics
 
-`GET /api/incidents/metrics?from=…&to=…` supports optional `type` and `areaNodeId`. Use UTC times for the inclusive start and exclusive end of the creation cohort. Admin, Staff, and Manager can access the aggregate.
-
-- `incidentCount`, `cancelledCount`, and `asOf` describe the cohort.
-- `firstNotice`, `firstTicketToNotice`, and `restore` each return `{medianSeconds, sampleCount}`. The median is `null` for an empty sample. The first-ticket metric considers current links to tickets created before the opening notice.
-- `updatePromises` returns `{met, missed, rate}`. The rate ranges from 0 to 1 and is `null` with zero counted promises.
-- `notifiedResidentCount` counts distinct recipient accounts. `notices` groups notices by `channel` and `status`.
-
-`GET /api/incidents/metrics/records` uses the same filters and accepts `metric=FIRST_NOTICE|FIRST_TICKET_TO_NOTICE|UPDATE_PROMISES|RESTORE`, `page`, and `size`. Admin and Staff can inspect individual records with `startAt`, `endAt`, `dueAt`, `seconds`, `included`, and `reason`. Cancelled incidents appear as excluded records. The aggregate excludes them from all measures except the cohort and cancellation counts.
+Use `GET /api/incidents/metrics` for the aggregate and `GET /api/incidents/metrics/records` for operator reconciliation. The [Phase 3 KPI contract](phase3-kpis.md#incidents) documents the creation window, applicable filters, publication and update timing, and the separate affected, notified and read counts.
 
 ## Acceptance and rollout
 

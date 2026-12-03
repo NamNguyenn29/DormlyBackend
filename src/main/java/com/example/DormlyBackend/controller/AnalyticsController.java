@@ -4,6 +4,7 @@ import com.example.DormlyBackend.dto.response.ApiResponse;
 import com.example.DormlyBackend.dto.response.AnalyticsOverviewDto;
 import com.example.DormlyBackend.dto.response.AnalyticsResidentsDto;
 import com.example.DormlyBackend.dto.response.AnalyticsOperationsDto;
+import com.example.DormlyBackend.policy.ActiveAccountPolicy;
 import com.example.DormlyBackend.service.AnalyticsService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -14,7 +15,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/analytics")
 @RequiredArgsConstructor
-@PreAuthorize("hasAnyRole('ADMIN','STAFF','MANAGER')")
+@PreAuthorize(ActiveAccountPolicy.REPORTERS)
 public class AnalyticsController {
 
     private final AnalyticsService analyticsService;

@@ -26,9 +26,10 @@ class IncidentMetricsController {
     public ApiResponse<IncidentMetrics.Metrics> aggregate(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant to,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant asOf,
             @RequestParam(required = false) IncidentApi.Type type,
             @RequestParam(required = false) UUID areaNodeId) {
-        return response(metrics.summary(from, to, type, areaNodeId));
+        return response(metrics.summary(from, to, asOf, type, areaNodeId));
     }
 
     @GetMapping("/records")
@@ -36,11 +37,12 @@ class IncidentMetricsController {
     public ApiResponse<Page<IncidentMetrics.MetricRecord>> records(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant to,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant asOf,
             @RequestParam(required = false) IncidentApi.Type type,
             @RequestParam(required = false) UUID areaNodeId,
             @RequestParam(required = false) IncidentMetrics.Metric metric,
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
-        return response(metrics.records(from, to, type, areaNodeId,
+        return response(metrics.records(from, to, asOf, type, areaNodeId,
                 IncidentInput.require(metric, "metric"), IncidentInput.page(page, size)));
     }
 }

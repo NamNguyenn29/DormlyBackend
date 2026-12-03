@@ -7,12 +7,17 @@ import com.example.DormlyBackend.entity.building.BuildingNode;
 import com.example.DormlyBackend.entity.building.RoomAssignment;
 import com.example.DormlyBackend.entity.ticket.Ticket;
 import com.example.DormlyBackend.enums.TicketCategory;
+import com.example.DormlyBackend.enums.TicketDataOrigin;
 import com.example.DormlyBackend.enums.TicketStatus;
+import com.example.DormlyBackend.enums.TransferRequestStatus;
 import com.example.DormlyBackend.repository.*;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -50,7 +55,7 @@ public class AnalyticsService {
         double occupancyRate = Math.min(100.0, Math.round(((double) totalStudents / computedCap) * 100.0));
         long availableBeds = Math.max(0, computedCap - totalStudents);
 
-        List<Ticket> allTickets = ticketRepository.findAll();
+        List<Ticket> allTickets = dashboardTickets();
         long activeTickets = allTickets.stream()
                 .filter(t -> t.getStatus() == TicketStatus.OPEN || t.getStatus() == TicketStatus.IN_PROGRESS)
                 .count();
@@ -62,10 +67,12 @@ public class AnalyticsService {
         List<Map<String, Object>> kpis = new ArrayList<>();
         kpis.add(createKpi("Tổng Sinh viên", totalStudents, 5.2, "up"));
         kpis.add(createKpi("Tỷ lệ Lấp đầy", occupancyRate + "%", 2.8, "up"));
-        kpis.add(createKpi("Phiếu Hỗ trợ Đang xử lý", activeTickets, -4.0, "down"));
+        kpis.add(createKpi("Phiếu Hỗ trợ Đang xử lý", activeTickets, null, null));
         kpis.add(createKpi("Chỗ trống Khả dụng", availableBeds, -2.0, "down"));
-        kpis.add(createKpi("Phiếu đã Hoàn thành", resolvedTickets, 14.0, "up"));
-        kpis.add(createKpi("Thời gian Giải quyết TB", "1.5 ngày", -0.3, "down"));
+        kpis.add(createKpi("Phiếu đã Hoàn thành", resolvedTickets, null, null));
+        Double averageDays = meanResolutionDays(allTickets);
+        kpis.add(createKpi("Thời gian Giải quyết TB",
+                averageDays == null ? null : String.format(Locale.ROOT, "%.1f ngày", averageDays), null, null));
 
         // Occupancy trends: calculate occupancy rate at the end of each month
         List<Map<String, Object>> occupancyTrends = new ArrayList<>();
@@ -100,9 +107,7 @@ public class AnalyticsService {
                 .count();
 
             long resolved = allTickets.stream()
-                .filter(t -> t.getResolvedAt() != null
-                    && t.getResolvedAt().getMonthValue() == monthVal
-                    && t.getResolvedAt().getYear() == currentYear)
+                .filter(t -> inMonth(firstResolution(t), currentYear, monthVal))
                 .count();
 
             Map<String, Object> vol = new HashMap<>();
@@ -244,7 +249,7 @@ public class AnalyticsService {
 
     @Transactional(readOnly = true)
     public AnalyticsOperationsDto getOperationsAnalytics() {
-        List<Ticket> tickets = ticketRepository.findAll();
+        List<Ticket> tickets = dashboardTickets();
 
         long openCount = tickets.stream().filter(t -> t.getStatus() == TicketStatus.OPEN).count();
         long inProgressCount = tickets.stream().filter(t -> t.getStatus() == TicketStatus.IN_PROGRESS).count();
@@ -263,11 +268,6 @@ public class AnalyticsService {
             byCategory.add(catMap);
         });
 
-        if (byCategory.isEmpty()) {
-            byCategory.add(Map.of("category", "FACILITY", "count", 12));
-            byCategory.add(Map.of("category", "ELECTRICITY", "count", 8));
-        }
-
         List<Map<String, Object>> statusDistribution = new ArrayList<>();
         statusDistribution.add(Map.of("name", "Mở mới", "value", openCount, "color", "#f59e0b"));
         statusDistribution.add(Map.of("name", "Đang xử lý", "value", inProgressCount, "color", "#3b82f6"));
@@ -275,14 +275,16 @@ public class AnalyticsService {
         statusDistribution.add(Map.of("name", "Đã đóng", "value", closedCount, "color", "#8b5cf6"));
 
         List<Map<String, Object>> kpis = new ArrayList<>();
-        kpis.add(createKpi("Phiếu Mới Cần Xử Lý", openCount, -4.0, "down"));
-        kpis.add(createKpi("Đang Được Tiến Hành", inProgressCount, 2.0, "up"));
-        kpis.add(createKpi("Đã Hoàn Tất Xử Lý", resolvedCount + closedCount, 18.0, "up"));
-        kpis.add(createKpi("Yêu Cầu Chuyển Phòng", 4, 1.0, "up"));
+        kpis.add(createKpi("Phiếu Mới Cần Xử Lý", openCount, null, null));
+        kpis.add(createKpi("Đang Được Tiến Hành", inProgressCount, null, null));
+        kpis.add(createKpi("Đã Hoàn Tất Xử Lý", resolvedCount + closedCount, null, null));
+        kpis.add(createKpi("Yêu Cầu Chuyển Phòng", transferRequestRepository.countByStatus(TransferRequestStatus.PENDING), null, null));
 
         List<Map<String, Object>> resolutionTrends = new ArrayList<>();
         String[] months = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
         int currentYear = java.time.LocalDate.now().getYear();
+        List<Ticket> complaints = tickets.stream().filter(t -> t.getCategory() == TicketCategory.ROOMMATE).toList();
+        List<Map<String, Object>> complaintsTrends = new ArrayList<>();
         for (int i = 0; i < months.length; i++) {
             final int monthVal = i + 1;
             long created = tickets.stream()
@@ -291,30 +293,21 @@ public class AnalyticsService {
                     && t.getAuditMetaData().getCreatedAt().getYear() == currentYear)
                 .count();
 
-            long resolved = tickets.stream()
-                .filter(t -> t.getResolvedAt() != null
-                    && t.getResolvedAt().getMonthValue() == monthVal
-                    && t.getResolvedAt().getYear() == currentYear)
-                .count();
+            List<Ticket> resolved = tickets.stream()
+                    .filter(t -> inMonth(firstResolution(t), currentYear, monthVal)).toList();
 
             Map<String, Object> trend = new HashMap<>();
             trend.put("month", months[i]);
             trend.put("created", created);
-            trend.put("resolved", resolved);
-            trend.put("days", 1.5); // Mean resolution days
+            trend.put("resolved", (long) resolved.size());
+            trend.put("days", meanResolutionDays(resolved));
             resolutionTrends.add(trend);
+            long complaintCount = complaints.stream().filter(t -> inMonth(t.getAuditMetaData().getCreatedAt(),
+                    currentYear, monthVal)).count();
+            complaintsTrends.add(Map.of("month", months[i], "count", complaintCount));
         }
-
-        List<Map<String, Object>> complaintsByType = List.of(
-                Map.of("type", "Tiếng ồn giờ khuya", "count", 6),
-                Map.of("type", "Vệ sinh khu chung", "count", 4),
-                Map.of("type", "Mâu thuẫn phòng ở", "count", 2)
-        );
-
-        List<Map<String, Object>> complaintsTrends = new ArrayList<>();
-        for (int i = 0; i < months.length; i++) {
-            complaintsTrends.add(Map.of("month", months[i], "count", 2));
-        }
+        List<Map<String, Object>> complaintsByType = complaints.isEmpty() ? List.of()
+                : List.of(Map.of("type", "Mâu thuẫn phòng ở", "count", complaints.size()));
 
         return AnalyticsOperationsDto.builder()
                 .kpis(kpis)
@@ -326,7 +319,31 @@ public class AnalyticsService {
                 .build();
     }
 
-    private Map<String, Object> createKpi(String label, Object value, double change, String trend) {
+    private List<Ticket> dashboardTickets() {
+        return ticketRepository.findAll().stream().filter(t -> t.getDataOrigin() != TicketDataOrigin.DEMO).toList();
+    }
+
+    private static boolean inMonth(LocalDateTime date, int year, int month) {
+        return date != null && date.getYear() == year && date.getMonthValue() == month;
+    }
+
+    private static LocalDateTime firstResolution(Ticket ticket) {
+        if (ticket.getFirstResolvedAt() != null) {
+            return LocalDateTime.ofInstant(ticket.getFirstResolvedAt(), ZoneId.systemDefault());
+        }
+        return ticket.getResolvedAt();
+    }
+
+    private static Double meanResolutionDays(List<Ticket> tickets) {
+        var days = tickets.stream().filter(t -> t.getAuditMetaData().getCreatedAt() != null)
+                .filter(t -> firstResolution(t) != null)
+                .mapToDouble(t -> Duration.between(t.getAuditMetaData().getCreatedAt(), firstResolution(t)).toMillis() / 86_400_000.0)
+                .filter(daysElapsed -> daysElapsed >= 0)
+                .average();
+        return days.isPresent() ? days.getAsDouble() : null;
+    }
+
+    private Map<String, Object> createKpi(String label, Object value, Double change, String trend) {
         Map<String, Object> kpi = new HashMap<>();
         kpi.put("label", label);
         kpi.put("value", value);

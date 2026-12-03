@@ -16,7 +16,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /** A student's own notices. The recipient is always the session's account. */
-@PreAuthorize("hasRole('USER') and @incidentAccessPolicy.active(principal)")
+@PreAuthorize("hasRole('USER') and @activeAccountPolicy.active(principal)")
 @RestController
 @RequestMapping("/api/users/me/notifications")
 @RequiredArgsConstructor

@@ -295,8 +295,19 @@ public class TicketPhase3AcceptanceIntegrationTest {
         query.setFrom(baseTime.minus(Duration.ofDays(1)));
         query.setTo(baseTime.plus(Duration.ofDays(30)));
         TicketMetricsResponseDto metrics = metricsService.metrics(query, baseTime.plus(Duration.ofDays(5)));
-        assertNotNull(metrics);
-        assertNotNull(metrics.getClosure());
+        assertTrue(metrics.getClosure().getStudentConfirmedCount() > 0);
+        assertTrue(metrics.getClosure().getAutoClosedCount() > 0);
+        var reopenRows = metricsService.records(TicketMetric.CLOSED_REOPEN, query,
+                        baseTime.plus(Duration.ofDays(8)), PageRequest.of(0, 100)).getContent().stream()
+                .filter(row -> row.getTicketId().equals(ticketId)).toList();
+        assertEquals(2, reopenRows.size());
+        var requested = reopenRows.stream().filter(row -> reopenReq.reopenRequestId().equals(row.getReopenRequestId()))
+                .findFirst().orElseThrow();
+        assertTrue(requested.isIncluded());
+        assertEquals(TicketReopenStatus.APPROVED, requested.getReopenStatus());
+        assertEquals(TicketCloseReason.STUDENT_CONFIRMED, requested.getCloseReason());
+        assertTrue(reopenRows.stream().anyMatch(row -> row.getCloseReason() == TicketCloseReason.AUTO_CLOSED
+                && !row.isIncluded() && "OBSERVATION_WINDOW_INCOMPLETE".equals(row.getExclusionReason())));
     }
 
     @Test

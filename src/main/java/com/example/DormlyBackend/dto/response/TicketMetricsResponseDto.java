@@ -8,7 +8,9 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 @Data
 @Builder
@@ -83,6 +85,10 @@ public class TicketMetricsResponseDto {
     @AllArgsConstructor
     public static class ReopenMetricDto {
         private Double reopenRate;
+        private Double approvedReopenRate;
+        private long eligibleTicketCount;
+        private long requestedTicketCount;
+        private long approvedTicketCount;
         private long eligibleClosureCount;
         private long reopenRequestCount;
         private long pendingCount;
@@ -100,6 +106,7 @@ public class TicketMetricsResponseDto {
         private long studentConfirmedCount;
         private long autoClosedCount;
         private long adminClosedCount;
+        private long unknownCount;
         private long distinctTicketCount;
     }
 
@@ -112,7 +119,12 @@ public class TicketMetricsResponseDto {
         private long inProgressCount;
         private long unassignedCount;
         private Map<TicketPriority, Long> byPriority;
+        private Map<String, Long> byAge;
+        private List<BacklogGroup> byArea;
+        private List<BacklogGroup> byAssignee;
         private long resolvedAwaitingConfirmationCount;
         private long closedAwaitingReviewCount;
     }
+
+    public record BacklogGroup(UUID id, long count) {}
 }
