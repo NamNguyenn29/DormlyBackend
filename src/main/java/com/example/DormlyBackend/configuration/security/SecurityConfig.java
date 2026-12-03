@@ -67,6 +67,8 @@ public class SecurityConfig {
                                                 .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                                                 .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html", "/api-docs/**", "/actuator/health", "/ws", "/ws/**", "/login/oauth2/code/google/**").permitAll()
                                                 .requestMatchers(HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/logout", "/api/v1/auth/forgot-password", "/api/v1/auth/oauth2/token", "/api/v1/auth/firebase", "/api/request-code/register-code", "/api/request-code/forgot-password-code").permitAll()
+                                                .requestMatchers(HttpMethod.GET, "/api/users/me/notifications/unread-count").hasRole("USER")
+                                                .requestMatchers(HttpMethod.POST, "/api/users/me/notifications/*/read").hasRole("USER")
                                                 .requestMatchers(HttpMethod.GET, "/api/incidents/metrics").hasAnyRole("ADMIN", "STAFF", "MANAGER")
                                                 .requestMatchers(HttpMethod.GET, "/api/users/me/incidents", "/api/users/me/incidents/*").hasAnyRole("ADMIN", "STAFF", "USER")
                                                 .requestMatchers("/api/incidents", "/api/incidents/**").hasAnyRole("ADMIN", "STAFF")

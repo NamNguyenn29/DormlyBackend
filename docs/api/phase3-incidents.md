@@ -23,7 +23,7 @@ Admin and Staff can operate all incidents. Manager can view aggregate metrics. T
 | POST /api/incidents/{id}/ticket-links/{ticketId}/unlink | `{reason}` | Array of current links |
 | GET /api/incidents/{id}/deliveries | `updateId`, `channel`, `status`, `page`, `size` | Newest update first, then recipient name |
 
-Area inputs accept 1–50 IDs. The server discards duplicate areas and children already covered by a selected ancestor. The preview counts configured rooms and distinct eligible residents at the time of the preview. A subsequent publication can have a different count. A publication with zero recipients succeeds. The area filter includes incidents covered by selected ancestors as well as incidents inside the selected subtree.
+Area inputs accept 1–50 IDs. The server discards duplicate areas and children already covered by a selected ancestor. The preview counts configured rooms and distinct eligible residents at the time of the preview. A subsequent publication can have a different count. A publication with zero recipients succeeds. The area filter includes incidents covered by selected ancestors as well as incidents inside the selected subtree. Large lists of affected rooms and recipients use SQL Server JSON parameters to stay within the database parameter limit.
 
 When the incident stays open, send a future `nextUpdateDueAt`. Supply the complete intended schedule with each public update. Use `null` for an unknown `estimatedRestoreAt` and an empty workaround. Either open state can be restored or cancelled. A restored incident can be reopened up to and including 24 hours after restoration. Internal notes can be added to ended incidents. `lastRecipientCount` describes the most recent public update.
 
