@@ -1,5 +1,9 @@
 package com.example.DormlyBackend.service.notification;
 
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.times;
+import static org.mockito.ArgumentMatchers.argThat;
+import com.example.DormlyBackend.dto.notification.NotificationEvent;
 import com.example.DormlyBackend.dto.request.CreateTicketRequest;
 import com.example.DormlyBackend.dto.response.TicketDetailResponseDto;
 import com.example.DormlyBackend.entity.authentication.Role;
@@ -67,6 +71,9 @@ public class TicketSchedulerIntegrationTest {
 
     @MockBean
     private Clock clock;
+
+    @MockBean
+    private NotificationProducer producer;
 
     private final Instant t0 = Instant.parse("2026-11-02T10:00:00.000000000Z");
 
@@ -323,5 +330,32 @@ public class TicketSchedulerIntegrationTest {
 
         ticket = ticketRepository.findById(ticket.getId()).orElseThrow();
         assertFalse(ticket.isAssignmentAttentionOpen());
+    }
+
+    @Test
+    @DisplayName("One overdue run records both breaches and alerts the assignee for each")
+    void overdueRunAlertsAssigneeForBothObligations() {
+        User reporter = createUser("STUDENT", true);
+        User staff = createUser("STAFF", true);
+        CreateTicketRequest request = new CreateTicketRequest();
+        request.setTitle("Overdue Test Ticket");
+        request.setDescription("Water pump failing in basement");
+        request.setCategory(TicketCategory.FACILITY);
+        TicketDetailResponseDto created = meService.createTicket(reporter.getId(), request, null);
+        Ticket ticket = ticketRepository.findById(created.getId()).orElseThrow();
+        lifecycleService.claim(ticket.getId(),
+                new TicketCommandContext(staff.getId(), ticket.getVersion(), "claim-" + UUID.randomUUID()));
+
+        Instant late = t0.plus(Duration.ofDays(30));
+        when(clock.instant()).thenReturn(late);
+        overdueScheduler.runAt(late);
+
+        ticket = ticketRepository.findById(ticket.getId()).orElseThrow();
+        TicketProcessingCycle cycle = cycleRepository.findById(ticket.getCurrentCycleId()).orElseThrow();
+        assertEquals(late, ticket.getResponseBreachedAt());
+        assertEquals(late, ticket.getResponseRemindedAt());
+        assertEquals(late, cycle.getResolutionBreachedAt());
+        assertEquals(late, cycle.getResolutionRemindedAt());
+        verify(producer, times(2)).send(argThat(e -> e != null && staff.getEmail().equals(e.getRecipient())));
     }
 }

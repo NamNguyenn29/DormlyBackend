@@ -26,6 +26,7 @@ services:
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5500}
+      TICKET_PHASE3_MODE: ${TICKET_PHASE3_MODE:-ACTIVE}
     depends_on:
       sqlserver:
         condition: service_healthy
@@ -77,6 +78,7 @@ services:
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5500}
+      TICKET_PHASE3_MODE: ${TICKET_PHASE3_MODE:-ACTIVE}
     depends_on:
       sqlserver:
         condition: service_healthy

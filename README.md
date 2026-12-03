@@ -142,4 +142,4 @@ The Ticket support module incorporates enterprise SLA management, multi-cycle au
 - **API Reference**: [`docs/api/ticket-system.md`](file:///home/cang/orca/DormlyBackend/docs/api/ticket-system.md)
 - **Cutover Operations Runbook**: [`docs/runbooks/ticket-phase3-cutover.md`](file:///home/cang/orca/DormlyBackend/docs/runbooks/ticket-phase3-cutover.md)
 - **Acceptance Matrix & QA Evidence**: [`docs/qa/ticket-phase3-acceptance.md`](file:///home/cang/orca/DormlyBackend/docs/qa/ticket-phase3-acceptance.md)
-- **Phase 3 Activation Modes**: Controlled by `TICKET_PHASE3_MODE` (`LEGACY`, `READ_ONLY`, `ACTIVE`).
+- **Phase 3 Activation Modes**: Controlled by `TICKET_PHASE3_MODE` (`ACTIVE` by default, `READ_ONLY`, `LEGACY`). Databases with older tickets need the one-off conversion in the cutover runbook.

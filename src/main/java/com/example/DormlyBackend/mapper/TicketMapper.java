@@ -51,6 +51,8 @@ public interface TicketMapper {
                 .reporterName(ticket.getReporter() == null ? null : ticket.getReporter().getFullName())
                 .assignees(toAssigneeDtos(ticket))
                 .createdAt(ticket.getAuditMetaData() == null ? null : ticket.getAuditMetaData().getCreatedAt())
+                .buildingNodeId(ticket.getBuildingNode() == null ? null : ticket.getBuildingNode().getId())
+                .buildingNodeName(ticket.getBuildingNode() == null ? null : ticket.getBuildingNode().getName())
                 .build();
     }
 

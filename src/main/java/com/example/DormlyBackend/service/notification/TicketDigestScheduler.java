@@ -39,10 +39,8 @@ public class TicketDigestScheduler {
     private final Clock clock;
 
     @Scheduled(cron = "${ticket.scheduler.digest-cron:0 0 1 * * *}")
+    @Transactional
     public void runScheduled() {
-        if (phase3Mode != TicketPhase3Mode.ACTIVE) {
-            return;
-        }
         runAt(clock.instant());
     }
 

@@ -36,6 +36,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -81,7 +82,8 @@ public class TicketMeService {
         ticket.setBuildingNode(resolveBuildingNode(reporterId, request.getBuildingNodeId()));
 
         if (phase3Mode == TicketPhase3Mode.ACTIVE) {
-            Instant now = clock.instant();
+            // Ticket start columns may have microsecond precision on an existing database.
+            Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
             ticket.setPhase3EnabledAt(now);
             ticket.setDataOrigin(TicketDataOrigin.LIVE);
 

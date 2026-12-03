@@ -15,6 +15,7 @@ import com.example.DormlyBackend.exception.model.BusinessException;
 import com.example.DormlyBackend.service.ticket.command.TicketCommandContext;
 import com.example.DormlyBackend.service.ticket.command.TicketCommandResult;
 import com.example.DormlyBackend.repository.*;
+import com.example.DormlyBackend.service.notification.TicketConfirmationScheduler;
 import com.example.DormlyBackend.service.ticket.migration.ActivationVerification;
 import com.example.DormlyBackend.service.ticket.migration.MigrationPreflight;
 import com.example.DormlyBackend.service.ticket.migration.MigrationReport;
@@ -51,6 +52,9 @@ public class TicketLegacyActivationIntegrationTest {
 
     @Autowired
     private TicketLifecycleService lifecycleService;
+
+    @Autowired
+    private TicketConfirmationScheduler confirmationScheduler;
 
     @Autowired
     private TicketReopenService reopenService;
@@ -363,5 +367,132 @@ public class TicketLegacyActivationIntegrationTest {
         IllegalStateException ex = assertThrows(IllegalStateException.class, () ->
                 config.ticketPhase3Mode(activationRepository));
         assertTrue(ex.getMessage().contains("LEGACY mode is forbidden"));
+    }
+
+    @Test
+    @DisplayName("Conversion in small batches leaves no ticket behind")
+    void testConversionInSmallBatchesConvertsEveryTicket() {
+        List<UUID> ids = new ArrayList<>();
+        for (int i = 0; i < 7; i++) {
+            ids.add(createLegacyTicket("Many batches " + i, TicketStatus.OPEN, Collections.emptySet(), null).getId());
+        }
+
+        activationRunner.runActivation(UUID.randomUUID(), Instant.now().truncatedTo(ChronoUnit.MILLIS), 2);
+
+        for (UUID id : ids) {
+            assertNotNull(ticketRepository.findById(id).orElseThrow().getPhase3EnabledAt());
+        }
+    }
+
+    @Test
+    @DisplayName("Conversion keeps the history a ticket already has and adds the closure anchor after it")
+    void testConversionOfClosedTicketThatAlreadyHasHistory() {
+        Ticket rejected = createLegacyTicket("Rejected with history", TicketStatus.REJECTED, Set.of(staff), null);
+        TicketHistoryEvent existing = historyRepository.save(TicketHistoryEvent.builder()
+                .ticket(rejected)
+                .sequence(1)
+                .type("REJECTED")
+                .occurredAt(Instant.now())
+                .visibility(TicketEventVisibility.PUBLIC)
+                .toStatus(TicketStatus.REJECTED)
+                .build());
+
+        activationRunner.runActivation(UUID.randomUUID(), Instant.now().truncatedTo(ChronoUnit.MILLIS), 50);
+
+        Ticket converted = ticketRepository.findById(rejected.getId()).orElseThrow();
+        TicketHistoryEvent anchor = historyRepository.findById(converted.getLastClosureEventId()).orElseThrow();
+        assertEquals("LEGACY_CLOSURE_IMPORTED", anchor.getType());
+        assertEquals(2, anchor.getSequence());
+        assertTrue(historyRepository.findById(existing.getId()).isPresent());
+    }
+
+    @Test
+    @DisplayName("Conversion preserves a closure that was already recorded on an unconverted ticket")
+    void testConversionPreservesRecordedClosure() {
+        Instant closedAt = Instant.now().minus(Duration.ofDays(1)).truncatedTo(ChronoUnit.MILLIS);
+        UUID recordedClosureId = UUID.randomUUID();
+        Ticket closed = createLegacyTicket("Confirmed before conversion", TicketStatus.CLOSED, Set.of(staff),
+                LocalDateTime.ofInstant(closedAt, ZoneOffset.UTC));
+        closed.setCloseReason(TicketCloseReason.STUDENT_CONFIRMED);
+        closed.setLastClosureEventId(recordedClosureId);
+        ticketRepository.saveAndFlush(closed);
+
+        activationRunner.runActivation(UUID.randomUUID(), Instant.now().truncatedTo(ChronoUnit.MILLIS), 50);
+
+        Ticket converted = ticketRepository.findById(closed.getId()).orElseThrow();
+        assertNotNull(converted.getPhase3EnabledAt());
+        assertEquals(TicketCloseReason.STUDENT_CONFIRMED, converted.getCloseReason());
+        assertEquals(recordedClosureId, converted.getLastClosureEventId());
+    }
+
+    @Test
+    @DisplayName("A converted resolved ticket without a resolution time can still be sent back for rework")
+    void testReworkAfterConvertingResolvedTicketWithoutResolutionTime() {
+        Ticket resolved = createLegacyTicket("Resolved, time unknown", TicketStatus.RESOLVED, Set.of(staff), null);
+        activationRunner.runActivation(UUID.randomUUID(), Instant.now().truncatedTo(ChronoUnit.MILLIS), 50);
+        Ticket converted = ticketRepository.findById(resolved.getId()).orElseThrow();
+
+        lifecycleService.requestRework(converted.getId(), "The problem is still there", null,
+                new TicketCommandContext(reporter.getId(), converted.getVersion(), "rework-" + UUID.randomUUID()));
+
+        assertEquals(TicketStatus.IN_PROGRESS,
+                ticketRepository.findById(resolved.getId()).orElseThrow().getStatus());
+    }
+
+    @Test
+    @DisplayName("A converted resolved ticket is reminded 48 hours after cutover")
+    void testConfirmationReminderAfterConversion() {
+        Ticket resolved = createLegacyTicket("Resolved, awaiting confirmation", TicketStatus.RESOLVED, Set.of(staff), null);
+        Instant cutoverAt = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+        activationRunner.runActivation(UUID.randomUUID(), cutoverAt, 50);
+        Instant reminderAt = cutoverAt.plus(Duration.ofHours(48));
+
+        confirmationScheduler.runAt(reminderAt.minusSeconds(1));
+        assertNull(ticketRepository.findById(resolved.getId()).orElseThrow().getConfirmationRemindedAt());
+
+        confirmationScheduler.runAt(reminderAt);
+        Ticket reminded = ticketRepository.findById(resolved.getId()).orElseThrow();
+        assertEquals(TicketStatus.RESOLVED, reminded.getStatus());
+        assertEquals(reminderAt, reminded.getConfirmationRemindedAt());
+        assertNull(reminded.getResolvedAt());
+    }
+
+    @Test
+    @DisplayName("Resolving an unconverted ticket is refused as a conflict, and works after conversion")
+    void testResolveNeedsConversionFirst() {
+        Ticket inProgress = createLegacyTicket("Unconverted work", TicketStatus.IN_PROGRESS, Set.of(staff), null);
+
+        BusinessException refused = assertThrows(BusinessException.class, () ->
+                lifecycleService.resolve(inProgress.getId(), "Replaced the broken part", null,
+                        new TicketCommandContext(staff.getId(), inProgress.getVersion(), "res-" + UUID.randomUUID())));
+        assertEquals("TICKET_AWAITING_CONVERSION", refused.getErrorCode().name());
+        assertEquals(409, refused.getErrorCode().getHttpStatus().value());
+
+        activationRunner.runActivation(UUID.randomUUID(), Instant.now().truncatedTo(ChronoUnit.MILLIS), 50);
+        Ticket converted = ticketRepository.findById(inProgress.getId()).orElseThrow();
+        lifecycleService.resolve(converted.getId(), "Replaced the broken part", null,
+                new TicketCommandContext(staff.getId(), converted.getVersion(), "res-" + UUID.randomUUID()));
+        Ticket resolved = ticketRepository.findById(inProgress.getId()).orElseThrow();
+        assertEquals(TicketStatus.RESOLVED, resolved.getStatus());
+
+        lifecycleService.confirm(resolved.getId(),
+                new TicketCommandContext(reporter.getId(), resolved.getVersion(), "confirm-" + UUID.randomUUID()));
+        assertEquals(TicketStatus.CLOSED, ticketRepository.findById(inProgress.getId()).orElseThrow().getStatus());
+    }
+
+    @Test
+    @DisplayName("Conversion keeps the live cycle an unconverted ticket already moved on to")
+    void testConversionKeepsExistingCurrentCycle() {
+        Ticket ticket = createLegacyTicket("Already reworked", TicketStatus.IN_PROGRESS, Set.of(staff), null);
+        cycleRepository.save(TicketProcessingCycle.builder()
+                .ticket(ticket).cycleNo(1).openedAt(Instant.now()).endedAt(Instant.now()).endOutcome(TicketCycleOutcome.RESOLVED).build());
+        TicketProcessingCycle live = cycleRepository.save(TicketProcessingCycle.builder()
+                .ticket(ticket).cycleNo(2).openedAt(Instant.now()).build());
+        ticket.setCurrentCycleId(live.getId());
+        ticketRepository.saveAndFlush(ticket);
+
+        activationRunner.runActivation(UUID.randomUUID(), Instant.now().truncatedTo(ChronoUnit.MILLIS), 50);
+
+        assertEquals(live.getId(), ticketRepository.findById(ticket.getId()).orElseThrow().getCurrentCycleId());
     }
 }

@@ -148,4 +148,24 @@ public class TicketSlaAdjustmentIntegrationTest {
         });
         assertEquals(ErrorCode.INVALID_REQUEST, exBefore.getErrorCode());
     }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("A new ticket and its first cycle are stored with the same start instant")
+    void ticketAndFirstCycleStoreTheSameStart() {
+        User reporter = createReporterUser();
+        CreateTicketRequest request = new CreateTicketRequest();
+        request.setTitle("Start Instant Ticket");
+        request.setDescription("Corridor light flickering");
+        request.setCategory(TicketCategory.FACILITY);
+
+        // Several tickets, because a single clock reading can happen to need no rounding.
+        for (int i = 0; i < 5; i++) {
+            TicketDetailResponseDto created = meService.createTicket(reporter.getId(), request, null);
+            Ticket ticket = ticketRepository.findById(created.getId()).orElseThrow();
+            TicketProcessingCycle cycle = cycleRepository.findById(ticket.getCurrentCycleId()).orElseThrow();
+
+            assertEquals(ticket.getPhase3EnabledAt(), cycle.getOpenedAt());
+        }
+    }
 }
