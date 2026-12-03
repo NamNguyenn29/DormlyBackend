@@ -37,14 +37,6 @@ public interface RoomAssignmentRepository extends JpaRepository<RoomAssignment, 
     @Query("""
             SELECT ra
             FROM RoomAssignment ra
-            WHERE ra.user.id = :userId
-              AND (ra.endDate IS NULL OR ra.endDate > CURRENT_TIMESTAMP)
-            """)
-    List<RoomAssignment> findActiveByUserId(@Param("userId") UUID userId);
-
-    @Query("""
-            SELECT ra
-            FROM RoomAssignment ra
             WHERE ra.roomNode.id = :roomId
               AND ra.startDate <= :at
               AND (ra.endDate IS NULL OR ra.endDate > :at)
@@ -82,13 +74,19 @@ public interface RoomAssignmentRepository extends JpaRepository<RoomAssignment, 
             """)
     List<RoomAssignment> findActiveByRoomIds(@Param("roomIds") List<UUID> roomIds);
 
+    /**
+     * Stays intersecting {@code [startDate, endDate)}, with their users. Empty periods (a cancelled
+     * booking: end not after start) intersect nothing and are left out.
+     *
+     * @param endDate null means open-ended
+     */
     @Query("""
             SELECT ra
             FROM RoomAssignment ra
             JOIN FETCH ra.user
             WHERE ra.roomNode.id IN :roomIds
               AND (:endDate IS NULL OR ra.startDate < :endDate)
-              AND (ra.endDate IS NULL OR ra.endDate > :startDate)
+              AND (ra.endDate IS NULL OR (ra.endDate > :startDate AND ra.endDate > ra.startDate))
             """)
     List<RoomAssignment> findOverlappingByRoomIds(
             @Param("roomIds") List<UUID> roomIds,

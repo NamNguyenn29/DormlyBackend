@@ -1,5 +1,7 @@
 package com.example.DormlyBackend.dto.response;
 
+import com.example.DormlyBackend.enums.PlacementFailureCode;
+import com.example.DormlyBackend.enums.TransferExecutionStatus;
 import com.example.DormlyBackend.enums.TransferRequestStatus;
 import lombok.Data;
 
@@ -21,4 +23,10 @@ public class TransferRequestResponseDto {
     private String reviewNote;
 
     private LocalDateTime createdAt;
+
+    private TransferExecutionStatus executionStatus;
+    private PlacementFailureCode failureCode;
+    private String failureReason;
+    private LocalDateTime executedAt;
+    private UUID resultingAssignmentId;
 }
