@@ -72,13 +72,8 @@ public class InvoiceTestFixtures {
         return userRepository.save(user);
     }
 
-    /**
-     * Persists an invoice with the given status for a fresh room assigned to {@code student}.
-     *
-     * @param student owner of the room assignment the invoice is billed to
-     * @param status  initial invoice status; {@code paidAt} stays null whatever the status
-     */
-    public Invoice createInvoice(User student, InvoiceStatus status) {
+    /** Persists a fresh, unoccupied room under its own node type. */
+    public BuildingNode createRoom() {
         NodeType nodeType = new NodeType();
         nodeType.setName("ROOM-" + UUID.randomUUID());
         nodeType.setLevel(ROOM_LEVEL);
@@ -88,13 +83,31 @@ public class InvoiceTestFixtures {
         room.setNodeType(nodeType);
         room.setName("Room " + UUID.randomUUID());
         room.setStatus("AVAILABLE");
-        room = buildingNodeRepository.save(room);
+        return buildingNodeRepository.save(room);
+    }
 
+    /**
+     * Persists a stay of {@code student} in {@code room}.
+     *
+     * @param end null for an open-ended stay
+     */
+    public RoomAssignment assign(User student, BuildingNode room, LocalDateTime start, LocalDateTime end) {
         RoomAssignment assignment = new RoomAssignment();
         assignment.setUser(student);
         assignment.setRoomNode(room);
-        assignment.setStartDate(LocalDateTime.now());
-        assignment = roomAssignmentRepository.save(assignment);
+        assignment.setStartDate(start);
+        assignment.setEndDate(end);
+        return roomAssignmentRepository.save(assignment);
+    }
+
+    /**
+     * Persists an invoice with the given status for a fresh room assigned to {@code student}.
+     *
+     * @param student owner of the room assignment the invoice is billed to
+     * @param status  initial invoice status; {@code paidAt} stays null whatever the status
+     */
+    public Invoice createInvoice(User student, InvoiceStatus status) {
+        RoomAssignment assignment = assign(student, createRoom(), LocalDateTime.now(), null);
 
         Invoice invoice = Invoice.builder()
                 .roomAssignment(assignment)

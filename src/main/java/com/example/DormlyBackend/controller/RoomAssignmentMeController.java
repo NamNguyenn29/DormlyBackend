@@ -3,12 +3,14 @@ package com.example.DormlyBackend.controller;
 import com.example.DormlyBackend.dto.response.ApiResponse;
 import com.example.DormlyBackend.dto.response.CurrentRoomResponseDto;
 import com.example.DormlyBackend.dto.response.RoomHistoryResponseDto;
+import com.example.DormlyBackend.dto.response.RoommateResponseDto;
 import com.example.DormlyBackend.service.RoomAssignmentMeService;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -44,6 +46,16 @@ public class RoomAssignmentMeController {
         return ApiResponse.<List<RoomHistoryResponseDto>>builder()
                 .message("Room history fetched successfully")
                 .result(result)
+                .build();
+    }
+
+    /** The people currently sharing the signed-in student's room; takes no identifier from the client. */
+    @PreAuthorize("hasRole('USER')")
+    @GetMapping("/roommates")
+    public ApiResponse<List<RoommateResponseDto>> roommates() {
+        return ApiResponse.<List<RoommateResponseDto>>builder()
+                .message("Roommates fetched successfully")
+                .result(roomAssignmentMeService.getRoommates(currentUserId()))
                 .build();
     }
 

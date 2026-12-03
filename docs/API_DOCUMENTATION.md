@@ -94,6 +94,8 @@ Quản lý người dùng trong hệ thống.
 | `PATCH`   | `/api/users/toggle/{id}`    | ✅            | Bật/tắt trạng thái hoạt động của người dùng                 |
 | `PUT`     | `/api/users/{id}/update-password` | ✅      | Đổi mật khẩu người dùng                                    |
 
+`GET /api/residents` (`ADMIN`, `STAFF`) và các API tự phục vụ: xem [resident-and-self-service.md](api/resident-and-self-service.md).
+
 ---
 
 ## 🔑 Request Code APIs — `/api/request-code`
@@ -207,6 +209,8 @@ Sinh viên xem thông tin phòng của bản thân.
 |--------|-----------------------------------|------|---------------------------------------------------------------------|
 | `GET`  | `/api/users/me/current-room`      | ✅   | Xem phòng hiện tại của sinh viên. Query param tùy chọn: `at` (LocalDateTime ISO) |
 | `GET`  | `/api/users/me/room-history`      | ✅   | Xem lịch sử tất cả phòng đã ở của sinh viên                        |
+| `GET`  | `/api/users/me/roommates`         | 🔒 `User` | Người đang ở cùng phòng (chỉ tên và ảnh) — [hợp đồng](api/resident-and-self-service.md#my-roommates) |
+| `GET`  | `/api/users/me/notifications`     | 🔒 `User` | Thông báo gửi cho chính mình — [hợp đồng](api/resident-and-self-service.md#my-notifications) |
 
 ---
 
