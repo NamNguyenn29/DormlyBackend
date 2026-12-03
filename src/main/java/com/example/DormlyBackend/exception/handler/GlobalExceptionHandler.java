@@ -54,6 +54,7 @@ public class GlobalExceptionHandler {
         var body = ApiResponse.<List<FieldErrorDto>>builder()
                 .code(ex.getErrorCode().getHttpStatus().value())
                 .message(ex.getFormattedMessage())
+                .errorCode(ex.getErrorCode().getCode())
                 .result(fieldErrors)
                 .build();
 
@@ -85,6 +86,7 @@ public class GlobalExceptionHandler {
         var body = ApiResponse.<List<FieldErrorDto>>builder()
                 .code(HttpStatus.BAD_REQUEST.value())
                 .message("Validation failed")
+                .errorCode(ErrorCode.INVALID_REQUEST.getCode())
                 .result(fieldErrors)
                 .build();
 
@@ -97,6 +99,7 @@ public class GlobalExceptionHandler {
         var body = ApiResponse.<Void>builder()
                 .code(HttpStatus.INTERNAL_SERVER_ERROR.value())
                 .message(ErrorCode.INTERNAL_SERVER_ERROR.getMessageTemplate())
+                .errorCode(ErrorCode.INTERNAL_SERVER_ERROR.getCode())
                 .build();
         return ResponseEntity.internalServerError().body(body);
     }
@@ -107,6 +110,7 @@ public class GlobalExceptionHandler {
         var body = ApiResponse.<Void>builder()
                 .code(HttpStatus.FORBIDDEN.value())
                 .message("Access Denied")
+                .errorCode(ErrorCode.FORBIDDEN.getCode())
                 .build();
         return ResponseEntity.status(HttpStatus.FORBIDDEN).body(body);
     }
@@ -125,6 +129,7 @@ public class GlobalExceptionHandler {
         var body = ApiResponse.<Void>builder()
                 .code(ex.getErrorCode().getHttpStatus().value())
                 .message(ex.getFormattedMessage())
+                .errorCode(ex.getErrorCode().getCode())
                 .build();
         return ResponseEntity.status(ex.getErrorCode().getHttpStatus()).body(body);
     }

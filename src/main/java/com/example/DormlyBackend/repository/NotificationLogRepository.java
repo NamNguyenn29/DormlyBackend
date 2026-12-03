@@ -20,21 +20,6 @@ public interface NotificationLogRepository extends JpaRepository<NotificationLog
 
     Optional<NotificationLog> findByEventId(String eventId);
 
-    /**
-     * Notices owned by one account, whatever their delivery status. Of the rows that share a
-     * dispatch id only the first is returned. Ordering comes from the pageable.
-     */
-    @Query("""
-        SELECT n FROM NotificationLog n
-        WHERE n.recipientUserId = :userId
-          AND NOT EXISTS (
-              SELECT 1 FROM NotificationLog earlier
-              WHERE earlier.dispatchId = n.dispatchId
-                AND earlier.recipientUserId = n.recipientUserId
-                AND earlier.id < n.id)
-    """)
-    Page<NotificationLog> findInbox(@Param("userId") UUID userId, Pageable pageable);
-
     @Query("""
         SELECT n FROM NotificationLog n
         WHERE (:recipient IS NULL OR n.recipient = :recipient)

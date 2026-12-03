@@ -66,6 +66,7 @@ Use it for the student bell instead of `GET /api/notifications/logs` (Admin and 
 |---|---|---|
 | `page` | 0 | 0-based; negative values become 0 |
 | `size` | 20 | limited to 1–100 |
+| `unreadOnly` | false | When true, return unread incident notices |
 
 ```json
 {
@@ -94,7 +95,7 @@ Use it for the student bell instead of `GET /api/notifications/logs` (Admin and 
 | Field | Type | Notes |
 |---|---|---|
 | `id` | string | opaque and stable; do not parse it |
-| `type` | string | `GENERAL`: a notice sent by staff |
+| `type` | string | `GENERAL` for a staff notice, `INCIDENT` for a public incident update |
 | `title`, `message` | string or null | |
 | `createdAt` | string | UTC, ends in `Z`; convert to local time for display |
 
@@ -105,9 +106,12 @@ Use it for the student bell instead of `GET /api/notifications/logs` (Admin and 
 - Delivery status is not exposed and does not filter the list.
 - Historic notices addressed by account id can appear in the inbox. Historic email-only notices
   remain in the staff log. Older notice bodies are displayed as stored.
-- This inbox serves direct notices from the staff send flow. The announcements feed remains at
+- This inbox combines staff notices and public incident updates. The announcements feed remains at
   `GET /api/announcements`.
-- No read/unread state yet.
+- Incident entries add `incidentId`, `incidentCode`, `status`, `kind` and `readAt`. Poll
+  `GET /api/users/me/notifications/unread-count` for the unread incident count. Send the opaque ID
+  to `POST /api/users/me/notifications/{noticeId}/read` to mark an incident entry read. The full
+  response and polling contract is in the [Phase 3 incident API](phase3-incidents.md).
 
 Render an unknown `type` with `title` and `message`, and ignore unrecognized fields.
 

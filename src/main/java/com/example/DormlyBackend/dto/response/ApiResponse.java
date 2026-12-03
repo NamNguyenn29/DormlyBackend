@@ -15,5 +15,6 @@ public class ApiResponse<T> {
     @Builder.Default
     int code = 200;
     String message;
+    String errorCode;
     T result;
 }
